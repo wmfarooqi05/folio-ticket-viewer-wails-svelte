@@ -115,11 +115,17 @@ for (const d of drivers) {
 
     // ---- folder checks and settings -------------------------------------------------
 
+    /** What checkRoot answers for a folder that holds the layout: Node reads the folder given, whole; Go picks the docs folder. */
+    const opened = (c: Ctx, picked: string, goFound: string[]) =>
+      d.name === 'node'
+        ? { ok: true, repoRoot: path.dirname(picked), docsDir: path.basename(picked), found: ['.'], suggested: ['.'] }
+        : { ok: true, repoRoot: c.repo, docsDir: 'docs', found: goFound }
+
     t('checkRoot accepts a repo root and the docs folder itself, and says why not otherwise', async (c) => {
       const empty = path.join(c.sb.dir, 'empty')
       mkdirSync(empty)
       const repoCheck = await c.b.call('checkRoot', c.repo)
-      expect(repoCheck).toMatchObject({ ok: true, repoRoot: c.repo, docsDir: 'docs', found: ROOTS, missing: [] })
+      expect(repoCheck).toMatchObject(opened(c, c.repo, ROOTS))
       const docsCheck = await c.b.call('checkRoot', c.docs)
       expect(docsCheck).toMatchObject({ ok: true, repoRoot: c.repo, docsDir: 'docs' })
       const none = await c.b.call('checkRoot', empty)
@@ -133,7 +139,7 @@ for (const d of drivers) {
       }
       const notDir = await c.b.call('checkRoot', path.join(c.sb.dir, 'nope'))
       expect(notDir).toMatchObject({ ok: false, message: 'that is not a folder' })
-      record('checkRoot', norm([repoCheck, docsCheck, notDir], c))
+      record('checkRoot', norm([notDir], c))
     })
 
     t('checkDocs reports which roots exist and rejects roots that leave the folder', async (c) => {
@@ -168,8 +174,8 @@ for (const d of drivers) {
       'a docs/issues + docs/map.md layout is accepted, with "." suggested, and scanned whole',
       async (c) => {
         const check = await c.b.call('checkRoot', c.repo)
-        expect(check).toMatchObject({ ok: true, repoRoot: c.repo, docsDir: 'docs', found: ['.'], suggested: ['.'] })
-        expect(list(check.folders)).toEqual(['assets', 'issues'])
+        expect(check).toMatchObject(opened(c, c.repo, ['.']))
+        expect(list(check.folders)).toEqual(d.name === 'node' ? ['docs'] : ['assets', 'issues'])
         expect(await c.b.call('checkRoot', c.docs)).toMatchObject({ ok: true, repoRoot: c.repo, docsDir: 'docs', suggested: ['.'] })
         // the default roots find nothing here, so saving them is refused until "." is chosen
         await expect(c.b.call('setConfig', { repoRoot: c.repo })).rejects.toThrow('docsRoots: none of the selected folders exist under')
@@ -181,7 +187,7 @@ for (const d of drivers) {
         expect(batch.files.map((f: any) => f.path)).toEqual(GENERIC_FILES)
         const docsCheck = await c.b.call('checkDocs', c.repo, 'docs', ['.', 'modules', 'issues'])
         expect(docsCheck).toMatchObject({ ok: true, found: ['.', 'issues'], missing: ['modules'] })
-        record('genericLayout', norm([check, cfg, list(s.changed), docsCheck], c))
+        record('genericLayout', norm([cfg, list(s.changed), docsCheck], c))
       },
       prepGeneric,
     )
@@ -235,7 +241,7 @@ for (const d of drivers) {
       },
       (x) => {
         prepGeneric(x)
-        x.sb.override = x.repo
+        x.sb.override = x.docs
       },
     )
 
@@ -270,9 +276,8 @@ for (const d of drivers) {
         expect(list(none.suggested)).toEqual(['.'])
       } else expect(none).toMatchObject({ ok: false, message: EXPECTS_MESSAGE })
       const modular = await c.b.call('checkRoot', c.repo)
-      expect(modular).toMatchObject({ ok: true, found: ROOTS })
-      expect(list(modular.suggested)).toEqual(ROOTS)
-      record('redetect', norm([modular], c))
+      expect(modular).toMatchObject(opened(c, c.repo, ROOTS))
+      expect(list(modular.suggested)).toEqual(d.name === 'node' ? ['.'] : ROOTS)
     })
 
     t(
@@ -291,8 +296,8 @@ for (const d of drivers) {
       writeFileSync(path.join(c.docs, 'issues', '01-top.md'), '# 01 — Top\n')
       writeFileSync(path.join(c.docs, 'map.md'), '# Map\n')
       // the usual roots do not reach the top-level folder, and the layout is not "replaced" by it
-      expect(await c.b.call('checkRoot', c.repo)).toMatchObject({ ok: true, found: ROOTS })
-      expect(list((await c.b.call('checkRoot', c.repo)).suggested)).toEqual([])
+      expect(await c.b.call('checkRoot', c.repo)).toMatchObject(opened(c, c.repo, ROOTS))
+      expect(list((await c.b.call('checkRoot', c.repo)).suggested)).toEqual(d.name === 'node' ? ['.'] : [])
       await use(c)
       const usual = await c.b.call('scan')
       expect(list(usual.changed)).not.toContain('issues/01-top.md')

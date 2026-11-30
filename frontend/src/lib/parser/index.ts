@@ -215,22 +215,30 @@ function dirname(p: string): string {
   return i < 0 ? '' : p.slice(0, i)
 }
 
-const TICKET_PATH = /^modules\/([^/]+)\/(?:.+\/)?issues\/(\d{2,})-[^/]+\.md$/
-const SPACE_PATH = /^modules\/([^/]+)\//
+// The layout folders are recognised at the top of the folder read, and under its docs/ when a whole project is read.
+const TICKET_PATH = /^(?:docs\/)?modules\/([^/]+)\/(?:.+\/)?issues\/(\d{2,})-[^/]+\.md$/
+const SPACE_PATH = /^(?:docs\/)?modules\/([^/]+)\//
+const UNDER_MODULES = /^(?:docs\/)?modules\//
 /** A ticket outside modules/: the space is the folder that holds the nearest issues/ folder ('' is the docs folder itself). */
 const GENERIC_TICKET_PATH = /^(?:(.*)\/)?issues\/(\d{2,})-[^/]+\.md$/
-/** These two top-level folders are cross-cutting: they never belong to a space. */
-const CROSS_CUTTING = /^(?:handoffs|patterns)\//
+/** These two folders are cross-cutting: they never belong to a space. */
+const CROSS_CUTTING = /^(?:docs\/)?(?:handoffs|patterns)\//
+
+/**
+ * The name of a space outside modules/ from its folder. A project's docs/ is transparent: it is named like the folder
+ * that holds it, and docs/a like a.
+ */
+const spaceName = (dir: string, rootName: string): string =>
+  dir === '' || dir === 'docs' ? rootName : dir.startsWith('docs/') ? dir.slice('docs/'.length) : dir
 
 /** The space a ticket path belongs to: modules/<x>/ gives x, otherwise the folder holding issues/. null when it has none. */
 function ticketSpace(path: string, rootName: string): { space: string; num: string } | null {
   const m = TICKET_PATH.exec(path)
   if (m) return { space: m[1], num: m[2] }
   const g = GENERIC_TICKET_PATH.exec(path)
-  if (!g || CROSS_CUTTING.test(path) || path.startsWith('modules/')) return null
-  const dir = g[1] ?? ''
+  if (!g || CROSS_CUTTING.test(path) || UNDER_MODULES.test(path)) return null
   // A top-level folder is named by itself, a deeper one by its path, so a/x and b/x are two spaces.
-  const space = dir === '' ? rootName : dir
+  const space = spaceName(g[1] ?? '', rootName)
   return space === '' ? null : { space, num: g[2] }
 }
 
@@ -993,8 +1001,9 @@ function knownSpaceName(name: string, index: Index): boolean {
  * folder (so a top-level README.md beats a nested a/map.md), then the shortest path, then sort order.
  */
 function mapOfSpace(space: string, index: Index): string | null {
-  const modular = `modules/${space}/map.md`
-  if (fileAt(index, modular)?.kind === 'map') return modular
+  for (const modular of [`modules/${space}/map.md`, `docs/modules/${space}/map.md`]) {
+    if (fileAt(index, modular)?.kind === 'map') return modular
+  }
   let best: string | null = null
   const depth = (p: string) => p.split('/').length
   for (const p of Object.keys(index.files).sort()) {
@@ -1181,7 +1190,7 @@ export function updateIndex(index: Index, changed: SourceFile[], removed: string
 function spaceDirs(parsed: Record<string, DocRecord>): Set<string> {
   const dirs = new Set<string>()
   for (const p of Object.keys(parsed)) {
-    if (p.startsWith('modules/') || CROSS_CUTTING.test(p)) continue
+    if (UNDER_MODULES.test(p) || CROSS_CUTTING.test(p)) continue
     const segs = p.split('/')
     segs.pop()
     if (parsed[p].kind === 'map') dirs.add(segs.join('/'))
@@ -1213,9 +1222,11 @@ function crossFile(parsed: Record<string, DocRecord>, rootName: string, mapFiles
     const m = SPACE_PATH.exec(p)
     if (m) modular.add(m[1])
   }
+  // Names taken by spaces outside docs/, so that docs/a and a stay two spaces.
+  const outsideDocs = new Set([...dirs].filter((d) => d !== 'docs' && !d.startsWith('docs/')).map((d) => spaceName(d, rootName)))
   for (const p of paths) {
     const rec = parsed[p]
-    if (p.startsWith('modules/') || CROSS_CUTTING.test(p)) continue
+    if (UNDER_MODULES.test(p) || CROSS_CUTTING.test(p)) continue
     let space: string | null = rec.space
     if (rec.kind !== 'ticket') {
       const segs = p.split('/')
@@ -1223,13 +1234,13 @@ function crossFile(parsed: Record<string, DocRecord>, rootName: string, mapFiles
       space = null
       for (let n = segs.length; n >= 0 && space === null; n--) {
         const d = segs.slice(0, n).join('/')
-        if (dirs.has(d)) space = n === 0 ? rootName || null : d
+        if (dirs.has(d)) space = spaceName(d, rootName) || null
       }
     }
-    // A space outside modules/ that shares its name with one inside takes " (docs)", so the two stay apart.
+    // A space that shares its name with a modules/ space, or a docs/ space with one outside docs/, takes " (docs)".
     if (space !== null) {
       const base = space.endsWith(COLLIDES) ? space.slice(0, -COLLIDES.length) : space
-      space = modular.has(base) ? base + COLLIDES : base
+      space = modular.has(base) || (p.startsWith('docs/') && outsideDocs.has(base)) ? base + COLLIDES : base
     }
     if (space !== rec.space) {
       const key = rec.key && rec.num && space ? `${space} ${pad2(rec.num)}` : rec.key

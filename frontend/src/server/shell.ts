@@ -107,7 +107,7 @@ export interface RootCheck {
   found: string[]
   missing: string[]
   message: string
-  /** none of the asked-for roots exist but the docs folder is itself a space: the roots to save instead (ticket 25) */
+  /** the roots to save for a folder that was just opened: ["."], the whole of it. Empty from checkDocs */
   suggested: string[]
   /** the docs folder's top-level folders that hold any .md, sorted: the Settings chips */
   folders: string[]
@@ -151,19 +151,6 @@ function hasMarkdown(dir: string): boolean {
     return false
   }
   return walk(dir)
-}
-
-/** True when dir holds a map.md or an issues/ folder. */
-function isSpaceDir(dir: string): boolean {
-  if (!isDir(dir)) return false
-  const map = path.join(dir, 'map.md')
-  try {
-    // a map.md that is a link to a share must not be stat'ed (a hostile cloned repo, ticket 18)
-    if (!S.pathReachesNetwork(map) && statSync(map).isFile()) return true
-  } catch {
-    /* no map.md */
-  }
-  return isDir(path.join(dir, 'issues'))
 }
 
 /** The docs folder's top-level folders that hold any .md, sorted (the same order as Go's byte sort for names in ASCII). */
@@ -211,18 +198,12 @@ function isDriveRoot(abs: string): boolean {
 }
 
 /**
- * The pure part of CheckRoot: a repo root that contains docs/<root>, or the docs folder itself. A docs folder with
- * none of the roots but a map.md or an issues/ folder is accepted whole, and "." is suggested (ticket 25).
- * Any other local folder opens too (ticket 46): its docs/ when that holds Markdown, else the folder itself, read
- * whole. Only a non-folder, a network path and a drive root are refused.
+ * The pure part of CheckRoot. The folder given is the folder read, with everything inside it ("."), whatever its
+ * layout; docs/ is no longer picked out of a project. Only a non-folder, a network path and a drive root are refused.
  */
-export function inspectRoot(abs: string, roots: string[]): RootCheck {
-  if (roots.length === 0) roots = S.DEFAULT_DOCS_ROOTS
-  // A saved "." is not a reason to accept any folder: look for the usual roots again, and for a map.md or
-  // issues/ folder, and suggest what matches (the usual roots, or ".").
-  const redetect = roots.some(S.isWholeRoot)
-  if (redetect) roots = S.DEFAULT_DOCS_ROOTS
-  const fail: RootCheck = { ok: false, repoRoot: '', docsDir: '', found: [], missing: [...roots], message: '', suggested: [], folders: [] }
+export function inspectRoot(abs: string): RootCheck {
+  // a refusal names the usual roots in `missing`, as the Go app does
+  const fail: RootCheck = { ok: false, repoRoot: '', docsDir: '', found: [], missing: [...S.DEFAULT_DOCS_ROOTS], message: '', suggested: [], folders: [] }
   // Web mode has no native folder dialog, so no network folder is ever "picked": always refused,
   // and before any file-system call (a stat on a UNC path starts SMB with the user's credentials).
   const shape = S.rootShapeError(abs)
@@ -230,28 +211,7 @@ export function inspectRoot(abs: string, roots: string[]): RootCheck {
   if (!isDir(abs)) return { ...fail, message: 'that is not a folder' }
   abs = clean(abs)
   if (isDriveRoot(abs)) return { ...fail, message: DRIVE_ROOT_MESSAGE }
-  const candidates = [
-    { docs: path.join(abs, S.DEFAULT_DOCS_DIR), repoRoot: abs, docsDir: S.DEFAULT_DOCS_DIR },
-    { docs: abs, repoRoot: path.dirname(abs), docsDir: path.basename(abs) },
-  ]
-  for (const c of candidates) {
-    const p = probe(c.docs, roots)
-    if (p.found.length > 0) return { ok: true, repoRoot: c.repoRoot, docsDir: c.docsDir, ...p, message: '', suggested: redetect ? [...S.DEFAULT_DOCS_ROOTS] : [], folders: topFolders(c.docs) }
-    if (isSpaceDir(c.docs)) {
-      return { ok: true, repoRoot: c.repoRoot, docsDir: c.docsDir, found: [S.WHOLE_DOCS_ROOT], missing: [...roots], message: '', suggested: [S.WHOLE_DOCS_ROOT], folders: topFolders(c.docs) }
-    }
-  }
-  // A custom saved list (say ['specs']) must not hide a known layout: look for the usual roots too.
-  if (!redetect) {
-    for (const c of candidates) {
-      const p = probe(c.docs, S.DEFAULT_DOCS_ROOTS)
-      if (p.found.length > 0) return { ok: true, repoRoot: c.repoRoot, docsDir: c.docsDir, ...p, message: '', suggested: [...S.DEFAULT_DOCS_ROOTS], folders: topFolders(c.docs) }
-    }
-  }
-  // ticket 46: any local folder opens, read whole ("."). The frozen Go app still refuses this.
-  const sub = path.join(abs, S.DEFAULT_DOCS_DIR)
-  const c = hasMarkdown(sub) ? { docs: sub, repoRoot: abs, docsDir: S.DEFAULT_DOCS_DIR } : { docs: abs, repoRoot: path.dirname(abs), docsDir: path.basename(abs) }
-  return { ok: true, repoRoot: c.repoRoot, docsDir: c.docsDir, found: hasMarkdown(c.docs) ? [S.WHOLE_DOCS_ROOT] : [], missing: [...roots], message: '', suggested: [S.WHOLE_DOCS_ROOT], folders: topFolders(c.docs) }
+  return { ...fail, ok: true, repoRoot: path.dirname(abs), docsDir: path.basename(abs), missing: [], found: hasMarkdown(abs) ? [S.WHOLE_DOCS_ROOT] : [], suggested: [S.WHOLE_DOCS_ROOT], folders: topFolders(abs) }
 }
 
 /** The pure part of CheckDocs: which roots exist under repoRoot/docsDir. OK means at least one. */
@@ -306,9 +266,9 @@ export class ShellService {
     this.loadError = l.corrupt ?? null
     this.loadWarnings = l.rejected.map((r) => `settings: ${file}: ${r.field}: ${r.message}; using the default`)
     if (docsOverride) {
-      const rc = inspectRoot(docsOverride, this.saved.docsRoots)
+      const rc = inspectRoot(docsOverride)
       if (!rc.ok) throw new Error(`--docs ${docsOverride}: ${rc.message}`)
-      this.override = { repoRoot: rc.repoRoot, docsDir: rc.docsDir, ...(rc.suggested.length > 0 ? { docsRoots: [...rc.suggested] } : {}) }
+      this.override = { repoRoot: rc.repoRoot, docsDir: rc.docsDir, docsRoots: [...rc.suggested] }
     }
     if (evidenceOverride) {
       const abs = path.resolve(evidenceOverride)
@@ -457,7 +417,7 @@ export class ShellService {
   }
 
   checkRoot(abs: string): RootCheck {
-    return inspectRoot(abs, this.saved.docsRoots)
+    return inspectRoot(abs)
   }
 
   checkDocs(repoRoot: string, docsDir: string, roots: string[]): RootCheck {

@@ -11,7 +11,7 @@ npx folio-issues-kanban-viewer --docs <path>
 
 It downloads about 1.3 MB (4.4 MB unpacked). Most of that is Mermaid, KaTeX and highlight.js, for diagrams, maths and code, and the browser loads each only when a document needs it.
 
-`<path>` is any local folder. Known layouts come first: a repo root, or its docs folder with `modules/`, `handoffs/` or `patterns/`, or a `map.md` or `README.md` with an `issues/` folder of numbered tickets, shown as a list and a kanban board. Otherwise Folio reads `docs/` if it has Markdown, else the folder itself. A drive root is refused.
+`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A `map.md` or `README.md` with an `issues/` folder of numbered tickets beside it is shown as a list and a kanban board. A drive root is refused.
 
 Or install it once:
 
@@ -26,7 +26,7 @@ two global installs would clash.)
 
 | Option | |
 |---|---|
-| `<path>` or `--docs <path>` | the repo root or docs folder, given once. `folio .` is this folder. Without it, the page asks for a path. |
+| `<path>` or `--docs <path>` | the folder to read (a project, or only its docs folder), given once. `folio .` is this folder. Without it, the page asks for a path. |
 | `--evidence <folder>` | the folder agents stage evidence in (screenshots, videos). A ticket's evidence is shown only from inside it. For this run only; Settings can save one, and so can a ticket's evidence panel (Allow). |
 | `--port <n>` | listen on this port. Default: a random free port. |
 | `--app` | open an Edge app window (no tabs or address bar) instead of a browser tab. Windows only; falls back to the normal browser if Edge is not found. |

@@ -125,3 +125,38 @@ describe('generic docs layout', () => {
     expect(questionWhere(idx.files['modules/m/map.md'])).toBe('m · map.md')
   })
 })
+
+describe('a whole project read from its own folder', () => {
+  const idx = buildIndex(
+    [
+      f('README.md'),
+      f('docs/modules/pay/map.md', '# Map\n'),
+      f('docs/modules/pay/issues/01-a.md', tkt('01')),
+      f('docs/handoffs/h.md'),
+      f('docs/map.md', '# Map\n'),
+      f('docs/issues/01-b.md', tkt('01')),
+      f('api/issues/01-c.md', tkt('01')),
+    ],
+    'repo',
+  )
+
+  it('names the spaces as when docs/ was the folder read', () => {
+    expect(Object.keys(idx.tickets).sort()).toEqual(['api 01', 'pay 01', 'repo 01'])
+    expect(idx.spaces).toEqual(['api', 'pay', 'repo'])
+    expect(idx.files['docs/modules/pay/map.md']).toMatchObject({ kind: 'map', space: 'pay' })
+    expect(idx.files['docs/map.md'].space).toBe('repo')
+    expect(idx.files['docs/handoffs/h.md'].space).toBeNull()
+    expect(idx.diagnostics.filter((d) => d.code === 'DUP_NUM')).toEqual([])
+  })
+
+  it('finds a modules map for a ref and labels it inside its folder', () => {
+    expect(resolveRef('pay 01', 'README.md', idx)).toMatchObject({ ok: true, path: 'docs/modules/pay/issues/01-a.md' })
+    expect(questionWhere(idx.files['docs/modules/pay/map.md'])).toBe('pay · map.md')
+  })
+
+  it('keeps docs/a and a apart', () => {
+    const two = buildIndex([f('a/issues/01-x.md', tkt('01')), f('docs/a/issues/01-y.md', tkt('01'))], 'repo')
+    expect(two.spaces).toEqual(['a', 'a (docs)'])
+    expect(updateIndex(two, [], []).spaces).toEqual(two.spaces)
+  })
+})

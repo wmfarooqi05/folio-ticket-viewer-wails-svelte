@@ -7,7 +7,7 @@ export type PickResult =
   /** the picker was cancelled: change nothing */
   | { kind: 'cancelled' }
   /** a usable folder; repoRoot and docsDir are what CheckRoot resolved */
-  | { kind: 'ok'; repoRoot: string; docsDir: string; /** set when the folder had none of the roots but a map.md or issues/ folder */ docsRoots?: string[] }
+  | { kind: 'ok'; repoRoot: string; docsDir: string; /** the roots CheckRoot says to save: the whole folder */ docsRoots?: string[] }
   /**
    * a folder with none of the docs roots: the "no roots" warning. `refused` is set when the folder
    * was turned away for what it is (a network or device path in web mode), not for what it lacks.

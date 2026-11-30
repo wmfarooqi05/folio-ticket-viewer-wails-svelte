@@ -122,7 +122,7 @@
           {#if status}<StatusDot {status} />{/if}
           <span class="min-w-0 flex-1 py-4">
             <span class="block truncate" class:line-through={status && isStruck(status)}>{rec.title}</span>
-            <span class="block truncate font-mono text-2xs text-fg3">{rec.path.replace(/^modules\//, '')}{#if tooLarge[rec.path]} · too large, {formatSize(tooLarge[rec.path])}{/if}</span>
+            <span class="block truncate font-mono text-2xs text-fg3">{rec.path.replace(/^(?:docs\/)?modules\//, '')}{#if tooLarge[rec.path]} · too large, {formatSize(tooLarge[rec.path])}{/if}</span>
           </span>
         </button>
       {/each}
