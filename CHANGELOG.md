@@ -4,6 +4,24 @@ What changed for users in each release of [`folio-issues-kanban-viewer`](https:/
 
 Each entry has a **Security** line. It names every publicly known vulnerability fixed in that release, with its advisory or CVE, or says there were none.
 
+## 0.2.0 — 2026-12-01
+
+Folio now reads the whole folder you open, not only its `docs/`, and you can add hidden folders such as `.factory`. This changes what an opened project shows.
+
+- **The whole folder is read:** `folio <folder>`, `--docs` and the path box read every Markdown file in the folder and its subfolders, except under `node_modules` and folders that start with `.` or `_`. Before, a project showed only its `docs/`, or only `modules/`, `handoffs/` and `patterns/`. A project's `docs/` stays out of space names, so ticket keys are as before; a space under `docs/` with the same name as one outside it is marked `(docs)`.
+- **What you may notice:**
+  - Markdown in `fixtures/`, `dist/`, `vendor/` and the like now shows too, and its tickets reach the boards and Waiting on.
+  - A large project takes longer to scan and watch, and the index cache holds all of its Markdown.
+  - A folder saved before this release keeps its old setting until you open it again.
+  - Opening a folder selects all of it again, so folders you unticked come back.
+  - In Settings, the repo root is the opened folder's parent and the docs folder name is the folder's own.
+- **Hidden folders:** type one, such as `.factory`, under Settings › Docs folder, then Add and Save.
+  - Each is added on its own: a hidden folder inside it stays skipped until you add it too.
+  - It stays added when you open that folder again, and applies to any other folder you open that has one with the same name.
+  - "Change folder" to a folder without it forgets it.
+  - `node_modules` and folders that start with `_` still can't be added.
+- **Security:** no vulnerabilities fixed.
+
 ## 0.1.3 — 2026-11-23
 
 Folio now opens any local folder, not only one laid out the Folio way, and a folder's `README.md` can be its board when tickets sit beside it. Nothing changes for folders Folio already opened. The version is a patch number by the owner's choice; it adds features and breaks nothing. One small change in matching: `Map.md` or `MAP.md` now counts as a map too, since names match in any case.
