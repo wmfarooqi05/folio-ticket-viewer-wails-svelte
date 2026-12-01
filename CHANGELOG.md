@@ -4,9 +4,9 @@ What changed for users in each release of [`folio-issues-kanban-viewer`](https:/
 
 Each entry has a **Security** line. It names every publicly known vulnerability fixed in that release, with its advisory or CVE, or says there were none.
 
-## 0.2.0 — 2026-12-01
+## 0.1.4 — 2026-12-01
 
-Folio now reads the whole folder you open, not only its `docs/`, and you can add hidden folders such as `.factory`. This changes what an opened project shows.
+Folio now reads the whole folder you open, not only its `docs/`, and you can add hidden folders such as `.factory`. The version is a patch number by the owner's choice; it adds features and changes what an opened project shows.
 
 - **The whole folder is read:** `folio <folder>`, `--docs` and the path box read every Markdown file in the folder and its subfolders, except under `node_modules` and folders that start with `.` or `_`. Before, a project showed only its `docs/`, or only `modules/`, `handoffs/` and `patterns/`. A project's `docs/` stays out of space names, so ticket keys are as before; a space under `docs/` with the same name as one outside it is marked `(docs)`.
 - **What you may notice:**
