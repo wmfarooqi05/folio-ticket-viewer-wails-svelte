@@ -49,7 +49,7 @@ Folio runs in a browser, from Node alone: on your own PC (see [Run it](#run-it))
 npx folio-issues-kanban-viewer --docs <path>
 ```
 
-`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A drive root is refused. Node 22 or newer is the only requirement. The command starts a server on `127.0.0.1`, prints a link whose token works once, and opens it in your default browser. To install it once instead: `npm install -g folio-issues-kanban-viewer`, then `folio <path>`, or `folio .` for the folder you're in (`--docs <path>` still works). `--port <n>` picks the port (default: a random free one), `--app` opens an Edge app window instead of a tab (Windows; see [Run it](#run-it)), `--no-open` only prints the link, and without `--docs` the page asks for a path.
+`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A hidden folder such as `.factory` is read once you add it in Settings. A drive root is refused. Node 22 or newer is the only requirement. The command starts a server on `127.0.0.1`, prints a link whose token works once, and opens it in your default browser. To install it once instead: `npm install -g folio-issues-kanban-viewer`, then `folio <path>`, or `folio .` for the folder you're in (`--docs <path>` still works). `--port <n>` picks the port (default: a random free one), `--app` opens an Edge app window instead of a tab (Windows; see [Run it](#run-it)), `--no-open` only prints the link, and without `--docs` the page asks for a path.
 
 Stop it with Ctrl+C. Under `npx` on Windows the shell may then ask "Terminate batch job (Y/N)?": answer Y, that is fine.
 
@@ -92,7 +92,7 @@ A **space** is a folder that holds a map (`map.md`, or `README.md` when tickets 
 
 - `docs/modules/<space>/...` (or `modules/<space>/...` when the folder opened is the docs folder) gives the space `<space>`, as before. A project's `docs/` does not appear in space names: `docs/a/` is the space `a`.
 - `docs/map.md` plus `docs/issues/NN-*.md` (this repo) is one space named after the repo folder, for example `ticket_ui`. Opening any folder picks the root **Whole docs folder (`.`)**.
-- A mix works too: `modules/<x>/` spaces beside a top-level `issues/` folder, with the root `.`. Under `.` the usual skips apply: `_` folders, dot folders and `node_modules`. `handoffs/` and `patterns/` belong to no space.
+- A mix works too: `modules/<x>/` spaces beside a top-level `issues/` folder, with the root `.`. Under `.` the usual skips apply: `_` folders, dot folders and `node_modules`. To read a dot folder, type it in the box under Settings > Docs folder; each one is added on its own (a dot folder inside it is skipped too), and it stays added when you open that project again. `handoffs/` and `patterns/` belong to no space.
 - When spaces are nested, the nearest folder with a map or `issues/` wins.
 
 ## Settings

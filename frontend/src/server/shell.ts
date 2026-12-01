@@ -107,7 +107,7 @@ export interface RootCheck {
   found: string[]
   missing: string[]
   message: string
-  /** the roots to save for a folder that was just opened: ["."], the whole of it. Empty from checkDocs */
+  /** the roots to save for a folder that was just opened: "." (the whole of it) and any hidden folder kept. Empty from checkDocs */
   suggested: string[]
   /** the docs folder's top-level folders that hold any .md, sorted: the Settings chips */
   folders: string[]
@@ -197,11 +197,15 @@ function isDriveRoot(abs: string): boolean {
   }
 }
 
+/** A root that goes through a hidden folder. "." never reads one, so it is only saved because the user added it. */
+const isHiddenRoot = (r: string) => S.isRootInside(r) && r.split(/[/\\]/).some((p) => p.startsWith('.') && p !== '.' && p !== '..')
+
 /**
  * The pure part of CheckRoot. The folder given is the folder read, with everything inside it ("."), whatever its
  * layout; docs/ is no longer picked out of a project. Only a non-folder, a network path and a drive root are refused.
+ * Hidden folders among the saved roots that exist in this folder stay selected, so adding one lasts.
  */
-export function inspectRoot(abs: string): RootCheck {
+export function inspectRoot(abs: string, saved: string[] = []): RootCheck {
   // a refusal names the usual roots in `missing`, as the Go app does
   const fail: RootCheck = { ok: false, repoRoot: '', docsDir: '', found: [], missing: [...S.DEFAULT_DOCS_ROOTS], message: '', suggested: [], folders: [] }
   // Web mode has no native folder dialog, so no network folder is ever "picked": always refused,
@@ -211,7 +215,9 @@ export function inspectRoot(abs: string): RootCheck {
   if (!isDir(abs)) return { ...fail, message: 'that is not a folder' }
   abs = clean(abs)
   if (isDriveRoot(abs)) return { ...fail, message: DRIVE_ROOT_MESSAGE }
-  return { ...fail, ok: true, repoRoot: path.dirname(abs), docsDir: path.basename(abs), missing: [], found: hasMarkdown(abs) ? [S.WHOLE_DOCS_ROOT] : [], suggested: [S.WHOLE_DOCS_ROOT], folders: topFolders(abs) }
+  const hidden = saved.filter((r) => isHiddenRoot(r) && isDir(path.join(abs, r)))
+  const found = [...(hasMarkdown(abs) ? [S.WHOLE_DOCS_ROOT] : []), ...hidden]
+  return { ...fail, ok: true, repoRoot: path.dirname(abs), docsDir: path.basename(abs), missing: [], found, suggested: [S.WHOLE_DOCS_ROOT, ...hidden], folders: topFolders(abs) }
 }
 
 /** The pure part of CheckDocs: which roots exist under repoRoot/docsDir. OK means at least one. */
@@ -266,7 +272,7 @@ export class ShellService {
     this.loadError = l.corrupt ?? null
     this.loadWarnings = l.rejected.map((r) => `settings: ${file}: ${r.field}: ${r.message}; using the default`)
     if (docsOverride) {
-      const rc = inspectRoot(docsOverride)
+      const rc = inspectRoot(docsOverride, this.saved.docsRoots)
       if (!rc.ok) throw new Error(`--docs ${docsOverride}: ${rc.message}`)
       this.override = { repoRoot: rc.repoRoot, docsDir: rc.docsDir, docsRoots: [...rc.suggested] }
     }
@@ -417,7 +423,7 @@ export class ShellService {
   }
 
   checkRoot(abs: string): RootCheck {
-    return inspectRoot(abs)
+    return inspectRoot(abs, this.saved.docsRoots)
   }
 
   checkDocs(repoRoot: string, docsDir: string, roots: string[]): RootCheck {

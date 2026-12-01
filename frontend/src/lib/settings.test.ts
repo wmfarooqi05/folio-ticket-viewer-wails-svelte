@@ -143,6 +143,12 @@ describe('roots and previews', () => {
     expect(parseTypedRoot('/etc')).toHaveProperty('error')
     expect(parseTypedRoot('.')).toHaveProperty('error')
   })
+  it('accepts a typed hidden folder, and still refuses node_modules and "_" folders', () => {
+    expect(parseTypedRoot('.factory')).toEqual({ root: '.factory' })
+    expect(parseTypedRoot('.factory\\board\\')).toEqual({ root: '.factory/board' })
+    expect(parseTypedRoot('docs/.drafts')).toEqual({ root: 'docs/.drafts' })
+    for (const r of ['node_modules', '_templates', '.factory/node_modules/p', '.factory/_old', '.factory/../..']) expect(parseTypedRoot(r)).toHaveProperty('error')
+  })
   it('previews the last two path segments', () => {
     expect(templateExample(ADO, '72633')).toBe('…/edit/72633')
     expect(templateExample(PR, '208')).toBe('…/pullrequest/208')
