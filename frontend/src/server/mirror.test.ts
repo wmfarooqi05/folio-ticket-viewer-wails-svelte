@@ -38,15 +38,15 @@ const settled = async (ms = 400) => {
 }
 
 describe('a docs folder under .git (ticket 34)', () => {
-  it('--docs and the path box accept it: inspectRoot finds modules/ and makes it the docs folder', () => {
-    const rc = inspectRoot(mirror, [])
-    expect(rc).toMatchObject({ ok: true, repoRoot: path.dirname(mirror), docsDir: 'docs', found: ['modules'] })
+  it('--docs and the path box accept it: inspectRoot makes it the docs folder, read whole', () => {
+    const rc = inspectRoot(mirror)
+    expect(rc).toMatchObject({ ok: true, repoRoot: path.dirname(mirror), docsDir: 'docs', found: ['.'] })
   })
 
   it('also under another dot folder', () => {
     const other = path.join(tmp, '.cache', 'docs')
     cpSync(fixture, other, { recursive: true })
-    expect(inspectRoot(other, []).ok).toBe(true)
+    expect(inspectRoot(other).ok).toBe(true)
   })
 
   it('the scan lists every mirror file', async () => {
