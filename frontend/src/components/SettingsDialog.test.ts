@@ -91,7 +91,15 @@ describe('Settings docs roots', () => {
     expect(chip('issues/')?.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it.each(['..', 'C:/x', '_templates', '.git', 'a/node_modules', ''])('refuses %j', async (bad) => {
+  it('adds a typed hidden folder as a ticked chip, and lists no other hidden one', async () => {
+    await render()
+    type('.factory')
+    expect(chip('.factory/')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.body.querySelector('.err')).toBeNull()
+    expect(chips().filter((b) => /(^|\s)\.[a-z]+\//i.test(b.textContent ?? ''))).toHaveLength(1)
+  })
+
+  it.each(['..', 'C:/x', '_templates', 'a/node_modules', ''])('refuses %j', async (bad) => {
     await render()
     const before = chips().length
     type(bad)

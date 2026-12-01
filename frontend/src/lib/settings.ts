@@ -203,7 +203,8 @@ export function toggleRoot(selected: string[], root: string, candidates: string[
 
 /**
  * A root typed in the Settings box: a relative folder inside the docs folder. Returns the cleaned root,
- * or the message to show. "." and "" are not typed (the whole folder has its own chip).
+ * or the message to show. "." and "" are not typed (the whole folder has its own chip). Typing it is the
+ * only way to read a hidden folder: nothing else lists or walks into one.
  */
 export function parseTypedRoot(text: string): { root: string } | { error: string } {
   const t = text.trim().replaceAll('\\', '/').replace(/\/+$/, '')
@@ -211,8 +212,8 @@ export function parseTypedRoot(text: string): { root: string } | { error: string
   if (/^([a-zA-Z]:|\/)/.test(t) || t.split('/').includes('..')) return { error: 'Must be a folder inside the docs folder' }
   const clean = t.split('/').filter((p) => p !== '' && p !== '.').join('/')
   if (clean === '') return { error: 'Use the "Whole docs folder" chip for that' }
-  if (clean.split('/').some((p) => p === 'node_modules' || p.startsWith('_') || p.startsWith('.')))
-    return { error: 'Folio skips node_modules and folders that start with _ or .' }
+  if (clean.split('/').some((p) => p === 'node_modules' || p.startsWith('_')))
+    return { error: 'Folio skips node_modules and folders that start with _' }
   return { root: clean }
 }
 

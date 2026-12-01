@@ -78,10 +78,7 @@ export async function resolveMarkdown(root: string, rel: string): Promise<string
 export const skipDir = (name: string) => name === 'node_modules' || name.startsWith('.') || name.startsWith('_')
 
 /**
- * True when rel (docs-relative, POSIX) passes through no skipped folder below its configured root. With the whole
- * docs folder as a root ("."), the first part is an ordinary folder too, so it is checked as well.
+ * True when a path below a configured root (relative to that root) passes through no skipped folder. The root's own
+ * parts are not checked: a hidden folder named as a root is read.
  */
-export function inScope(rel: string, whole = false): boolean {
-  const parts = rel.split('/')
-  return !(whole ? parts : parts.slice(1)).some(skipDir)
-}
+export const inScope = (belowRoot: string) => !belowRoot.split(/[/\\]/).some(skipDir)

@@ -66,3 +66,57 @@ describe('inspectRoot opens any local folder (ticket 46)', () => {
     expect(sh.docsFromCommandLine()).toBe(path.join(dir, 'plain'))
   })
 })
+
+describe('hidden folders added by hand', () => {
+  const project = () => {
+    for (const p of ['README.md', '.factory/a.md', '.factory/.inner/b.md', '.factory/node_modules/n.md', '.other/c.md']) put(path.join('proj', p))
+    return path.join(dir, 'proj')
+  }
+  const save = (docsRoots: string[]) => {
+    const file = path.join(dir, 'settings.json')
+    new ShellService(file).setConfig({ repoRoot: dir, docsDir: 'proj', docsRoots })
+    return file
+  }
+  const cache = () => path.join(dir, 'Folio', 'cache')
+  const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
+
+  it('none is read until it is added, and adding one adds only that one', async () => {
+    const sh = new ShellService(path.join(dir, 'settings.json'), project())
+    expect((await new DocsService(sh.roots, null, cache()).scan()).changed).toEqual(['README.md'])
+    sh.setConfig({ docsRoots: ['.', '.factory'] })
+    expect((await new DocsService(sh.roots, null, cache()).scan()).changed).toEqual(['.factory/a.md', 'README.md'])
+  })
+
+  it('an added one is kept when its folder is opened again', () => {
+    const proj = project()
+    const sh = new ShellService(save(['.', '.factory']), proj)
+    expect(sh.roots().roots).toEqual(['.', '.factory'])
+    expect(sh.checkRoot(proj)).toMatchObject({ found: ['.', '.factory'], suggested: ['.', '.factory'] })
+  })
+
+  it('is not carried to a folder that does not have it, and other saved roots are not kept', () => {
+    project()
+    put('plain/specs/s.md')
+    expect(new ShellService(save(['.', '.factory']), path.join(dir, 'plain')).roots().roots).toEqual(['.'])
+    expect(inspectRoot(path.join(dir, 'plain'), ['specs', '..', '.factory']).suggested).toEqual(['.'])
+  })
+
+  it('is watched beside the whole folder, while other hidden folders are not', async () => {
+    const proj = project()
+    const sh = new ShellService(save(['.', '.factory']), proj)
+    const seen: string[] = []
+    const docs = new DocsService(sh.roots, (cs) => seen.push(...cs.changed), cache(), { quiet: 100, max: 500 })
+    try {
+      await docs.scan()
+      await wait(300)
+      for (const p of ['.factory/new.md', '.factory/.inner/new.md', '.factory/node_modules/new.md', '.other/new.md', 'new.md']) put(path.join('proj', p))
+      for (const t0 = Date.now(); !(seen.includes('new.md') && seen.includes('.factory/new.md')) && Date.now() - t0 < 5000; ) await wait(20)
+      await wait(400)
+      expect(seen).toContain('.factory/new.md')
+      expect(seen).toContain('new.md')
+      expect(seen.filter((p) => p.includes('.inner/') || p.includes('node_modules') || p.startsWith('.other'))).toEqual([])
+    } finally {
+      docs.shutdown()
+    }
+  })
+})

@@ -31,9 +31,9 @@ Examples:
 Options:
   <folder>, --docs <path>
                   any local folder, read with every folder inside it (node_modules and folders that
-                  start with . or _ are skipped). A drive root is refused. A folder's map (board,
-                  graph) is its map.md, or its README.md when an issues/ folder of tickets sits beside
-                  it; Settings can change the names
+                  start with . or _ are skipped; Settings can add a hidden folder). A drive root is
+                  refused. A folder's map (board, graph) is its map.md, or its README.md when an
+                  issues/ folder of tickets sits beside it; Settings can change the names
   --evidence <folder>
                   the folder agents stage evidence in (screenshots, videos). Folio shows a ticket's
                   evidence files only from inside this folder. For this run only; Settings can save one

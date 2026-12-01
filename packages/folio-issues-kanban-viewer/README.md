@@ -11,7 +11,7 @@ npx folio-issues-kanban-viewer --docs <path>
 
 It downloads about 1.3 MB (4.4 MB unpacked). Most of that is Mermaid, KaTeX and highlight.js, for diagrams, maths and code, and the browser loads each only when a document needs it.
 
-`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A `map.md` or `README.md` with an `issues/` folder of numbered tickets beside it is shown as a list and a kanban board. A drive root is refused.
+`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A hidden folder such as `.factory` is read once you add it in Settings. A `map.md` or `README.md` with an `issues/` folder of numbered tickets beside it is shown as a list and a kanban board. A drive root is refused.
 
 Or install it once:
 
