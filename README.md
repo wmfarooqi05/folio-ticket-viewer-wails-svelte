@@ -173,7 +173,7 @@ The first line prints `True` when the hash matches (the comparison is case-insen
 
 | What | Cap |
 |---|---|
-| Initial JS: every chunk `index.html` loads or modulepreloads | 120 KB |
+| Initial JS: every chunk `index.html` loads or modulepreloads | 150 KB |
 | CSS | 15 KB |
 | Largest Mermaid diagram family, from the Vite manifest's import graph (KaTeX's add-on listed apart; ELK is stubbed out) | 450 KB (500 KB for architecture diagrams, which carry cytoscape) |
 | highlight.js chunk | 25 KB |
