@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgePaths, isSafeUrl, openApp, parseArgs, repairArgv, type AppDeps } from './cli'
+import { edgePaths, isSafeUrl, openApp, parseArgs, repairArgv, startWithFallback, type AppDeps } from './cli'
 
 describe('repairArgv (ticket 48: a quoted folder that ends in a backslash)', () => {
   const dir = String.raw`C:\Users\me\Lockbox and Cash Payment`
@@ -22,23 +22,22 @@ describe('repairArgv (ticket 48: a quoted folder that ends in a backslash)', () 
 })
 
 describe('isSafeUrl (the only thing that reaches the OS launcher)', () => {
-  it('accepts the printed link, with or without a token', () => {
-    expect(isSafeUrl('http://127.0.0.1:5747/?token=pls_GANt4qzHhaX-Ys1lK3bs1cxpG0kk')).toBe(true)
+  it('accepts only the token-free loopback URL', () => {
     expect(isSafeUrl('http://127.0.0.1:80/')).toBe(true)
   })
-  it.each(['http://127.0.0.1:5/?token=a&calc', 'http://127.0.0.1:5/?token=a^&calc', 'http://127.0.0.1:5/?token=a b', 'http://127.0.0.1:5/x', 'https://127.0.0.1:5/', 'http://localhost:5/', 'http://127.0.0.1:5/?token=a"', 'http://127.0.0.1/', 'http://127.0.0.1:5/?token=%0Ax', 'http://127.0.0.1:5@evil.com/', 'file:///c:/x'])('refuses %j', (u) => {
+  it.each(['http://127.0.0.1:5/?token=a', 'http://127.0.0.1:5/x', 'https://127.0.0.1:5/', 'http://localhost:5/', 'http://127.0.0.1/', 'http://127.0.0.1:5@evil.com/', 'file:///c:/x'])('refuses %j', (u) => {
     expect(isSafeUrl(u)).toBe(false)
   })
 })
 
 describe('parseArgs', () => {
-  it('has defaults: a random port, open the browser', () => {
-    expect(parseArgs([])).toEqual({ port: 0, open: true, app: false, help: false, version: false })
+  it('defaults to port 4400 and opens the browser', () => {
+    expect(parseArgs([])).toEqual({ port: 4400, portSpecified: false, lan: false, open: true, app: false, help: false, version: false })
   })
 
-  it('reads --docs, --port and --no-open, with a space or =', () => {
-    expect(parseArgs(['--docs', 'C:\\repo', '--port', '4100', '--no-open'])).toMatchObject({ docs: 'C:\\repo', port: 4100, open: false })
-    expect(parseArgs(['--docs=C:\\my repo', '--port=0'])).toMatchObject({ docs: 'C:\\my repo', port: 0 })
+  it('reads --docs, --port, --lan and --no-open, with a space or =', () => {
+    expect(parseArgs(['--docs', 'C:\\repo', '--port', '4100', '--no-open', '--lan'])).toMatchObject({ docs: 'C:\\repo', port: 4100, portSpecified: true, lan: true, open: false })
+    expect(parseArgs(['--docs=C:\\my repo', '--port=0'])).toMatchObject({ docs: 'C:\\my repo', port: 0, portSpecified: true })
     expect(parseArgs(['--help']).help).toBe(true)
   })
 
@@ -63,6 +62,42 @@ describe('--app', () => {
     expect(parseArgs(['--app', '--docs', 'C:\\repo']).app).toBe(true)
     expect(parseArgs([]).app).toBe(false)
   })
+
+  describe('default port fallback', () => {
+    it.each(['EADDRINUSE', 'EACCES'])('uses a random port when default port 4400 fails with %s', async (code) => {
+      const tried: number[] = []
+      const notes: string[] = []
+      const result = await startWithFallback(
+        async (port) => {
+          tried.push(port)
+          if (port === 4400) throw Object.assign(new Error('busy'), { code })
+          return 'started'
+        },
+        4400,
+        false,
+        (line) => notes.push(line),
+      )
+      expect(result).toBe('started')
+      expect(tried).toEqual([4400, 0])
+      expect(notes).toEqual(['folio: port 4400 is unavailable; using a random free port.'])
+    })
+
+    it('keeps an explicit port strict', async () => {
+      const tried: number[] = []
+      await expect(
+        startWithFallback(
+          async (port) => {
+            tried.push(port)
+            throw Object.assign(new Error('busy'), { code: 'EADDRINUSE' })
+          },
+          4567,
+          true,
+          () => {},
+        ),
+      ).rejects.toThrow('busy')
+      expect(tried).toEqual([4567])
+    })
+  })
 })
 
 describe('edgePaths', () => {
@@ -82,7 +117,7 @@ describe('edgePaths', () => {
 })
 
 describe('openApp (--app)', () => {
-  const URL = 'http://127.0.0.1:5747/?token=abc_DEF-123'
+  const URL = 'http://127.0.0.1:5747/'
   const PER_USER = 'C:\\L\\Microsoft\\Edge\\Application\\msedge.exe'
   function fake(over: Partial<AppDeps> = {}, failStart = false) {
     const spawned: { cmd: string; args: string[]; opts: Record<string, unknown> }[] = []

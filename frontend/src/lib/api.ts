@@ -21,6 +21,21 @@ export type Theme = 'system' | 'light' | 'dark'
 /** True in the browser build (web mode): no native dialogs, no window, no RAM readout. */
 export { isWeb }
 
+let viewOnly = false
+
+export async function access(): Promise<{ viewOnly: boolean }> {
+  try {
+    const result = await backend.access()
+    viewOnly = result.viewOnly
+    return result
+  } catch (err) {
+    viewOnly = true
+    throw err
+  }
+}
+
+export const isViewOnly = () => viewOnly
+
 /** Files per ReadBatch call: one IPC round trip per chunk. */
 const BATCH_SIZE = 100
 
@@ -44,14 +59,15 @@ export const openInVSCode = (path: string, line = 0): Promise<void> => backend.o
 
 // ---- docs -----------------------------------------------------------------
 
-export const scan = (): Promise<ScanResult> => backend.scan()
+export const scan = (indexMtimes?: Record<string, number>): Promise<ScanResult> => backend.scan(indexMtimes)
 /** Forgets what was delivered and lists every file as changed (after a root change). */
 export const rescan = (): Promise<ScanResult> => backend.rescan()
 export const readFile = (path: string): Promise<string> => backend.readFile(path)
 /** The cached index (parsed JSON), or null on a cold start. Also loads Go's stamps. */
 export const loadCache = (parserVersion: string): Promise<unknown> => backend.loadCache(parserVersion)
 /** Writes the index through Go, which adds its stamps and saves atomically. */
-export const saveCache = (parserVersion: string, index: unknown): Promise<void> => backend.saveCache(parserVersion, index)
+export const saveCache = (parserVersion: string, index: unknown): Promise<void> =>
+  viewOnly ? Promise.resolve() : backend.saveCache(parserVersion, index)
 /** Writes a timing line to the Go log. */
 export const logTimings = (line: string): Promise<void> => backend.logTimings(line)
 /** One ReadBatch call. The caller keeps batches to BATCH_SIZE paths. */

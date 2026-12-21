@@ -26,10 +26,9 @@ function req(srv: Running, p: string, headers: Record<string, string> = {}, meth
     r.end(body)
   })
 }
-const auth = (srv: Running) => ({ cookie: `folio_session_${srv.port}=${srv.session}` })
-const get = (srv: Running, p: string, h: Record<string, string> = {}, method = 'GET') => req(srv, p, { ...auth(srv), ...h }, method)
+const get = (srv: Running, p: string, h: Record<string, string> = {}, method = 'GET') => req(srv, p, h, method)
 async function call(srv: Running, name: string, ...args: unknown[]): Promise<any> {
-  const r = await req(srv, `/api/${name}`, { ...auth(srv), 'content-type': 'application/json' }, 'POST', JSON.stringify(args))
+  const r = await req(srv, `/api/${name}`, { 'content-type': 'application/json' }, 'POST', JSON.stringify(args))
   const v = JSON.parse(r.body.toString('utf8'))
   if (r.status !== 200) throw new Error(v.error)
   return v
@@ -133,12 +132,12 @@ describe('the evidence route serves what the block lists, from inside the root',
     expect((await get(withRoot, U(`${LISTED.writeUp}`))).status).toBe(200)
   })
 
-  it('needs the session cookie like every other route', async () => {
-    expect((await req(withRoot, U(`${LISTED.png}`))).status).toBe(401)
+  it('serves without a session cookie', async () => {
+    expect((await req(withRoot, U(`${LISTED.png}`))).status).toBe(200)
   })
 
   it('is read-only', async () => {
-    const r = await req(withRoot, U(`${LISTED.png}`), { ...auth(withRoot), 'content-type': 'application/json' }, 'POST', '[]')
+    const r = await req(withRoot, U(`${LISTED.png}`), { 'content-type': 'application/json' }, 'POST', '[]')
     expect(r.status).toBe(405)
   })
 })

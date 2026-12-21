@@ -94,7 +94,7 @@ export class IndexStore {
       {
         loadCache: api.loadCache,
         saveCache: api.saveCache,
-        scan: async () => normalise(await api.scan()),
+        scan: async (indexMtimes) => normalise(await api.scan(indexMtimes)),
         rescan: async () => normalise(await api.rescan()),
         readBatch: api.readBatch,
         updateIndex,
@@ -120,6 +120,9 @@ export class IndexStore {
       },
     )
     const engine = this.#engine
+    let connectedOnce = false
+    let wasConnected = false
+    liveState.notLive = false
     this.#unsubscribe = api.onDocsChanged(
       (cs) => {
         if ((cs.changed?.length ?? 0) + (cs.removed?.length ?? 0) > 0) liveState.lastChange = Date.now()
@@ -127,7 +130,15 @@ export class IndexStore {
           .applyChangeSet({ changed: cs.changed ?? [], removed: cs.removed ?? [], rescan: !!cs.rescan })
           .catch((err) => console.error('docs:changed failed', err))
       },
-      (connected) => (liveState.connected = connected),
+      (connected, terminal) => {
+        if (connected && connectedOnce && !wasConnected) {
+          void this.rescan().catch((err) => console.error('reconnect rescan failed', err))
+        }
+        if (connected) connectedOnce = true
+        wasConnected = connected
+        liveState.connected = connected
+        liveState.notLive = connected ? false : terminal === true
+      },
     )
     return engine.start().then((t) => {
       if (live()) this.indexComplete = true

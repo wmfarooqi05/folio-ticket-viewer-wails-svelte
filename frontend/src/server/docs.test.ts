@@ -1,6 +1,6 @@
 // What only the Node side needs: the cases the contract suite cannot share with Go (renaming a folder
 // that Go's per-directory watcher holds open), and the recovery path after a watcher error.
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -41,6 +41,70 @@ const settled = async (ms = 400) => {
 }
 
 describe('watcher', () => {
+  it('coalesces rescans that are queued before they start', async () => {
+    let release!: () => void
+    let entered!: () => void
+    let runs = 0
+    const started = new Promise<void>((resolve) => (entered = resolve))
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    svc.testHooks.afterRescanReset = async () => {
+      runs++
+      if (runs === 1) {
+        entered()
+        await hold
+      }
+    }
+
+    const active = svc.rescan()
+    await started
+    const queued = svc.rescan()
+    const duplicate = svc.rescan()
+    release()
+    await Promise.all([active, queued, duplicate])
+
+    expect(runs).toBe(2)
+  })
+
+  it('rejects queued scans instead of starting them after shutdown', async () => {
+    let release!: () => void
+    let entered!: () => void
+    const started = new Promise<void>((resolve) => (entered = resolve))
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    svc.testHooks.afterRescanReset = async () => {
+      entered()
+      await hold
+    }
+
+    const active = svc.rescan()
+    await started
+    const queued = svc.scan()
+    svc.shutdown()
+    release()
+    await active
+
+    await expect(queued).rejects.toThrow('shut down')
+  })
+
+  it('serializes overlapping scans and rescans without losing the full file list', async () => {
+    let release!: () => void
+    let reset!: () => void
+    const resetStarted = new Promise<void>((resolve) => (reset = resolve))
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    svc.testHooks.afterRescanReset = async () => {
+      reset()
+      await hold
+    }
+
+    const rescanning = svc.rescan()
+    await resetStarted
+    const scanning = svc.scan()
+    release()
+    const [full, next] = await Promise.all([rescanning, scanning])
+
+    expect(full.changed.length).toBe(full.count)
+    expect(next.changed.length).toBe(next.count)
+  })
+
   it('reports a renamed folder as removed plus changed', async () => {
     mkdirSync(path.join(docs, 'modules', 'fresh', 'issues'), { recursive: true })
     writeFileSync(path.join(docs, 'modules', 'fresh', 'issues', '01-a.md'), '# a\n')
@@ -59,6 +123,50 @@ describe('watcher', () => {
     await until(() => all().removed.length > 0 && all().changed.includes('modules/fresher/issues/01-a.md'))
     expect(all().removed).toEqual(['modules/fresh/issues/01-a.md'])
     expect(all().changed).toEqual(['modules/fresher/issues/01-a.md'])
+  })
+
+  it('broadcasts a scan change and delete after another page reads them', async () => {
+    const file = 'modules/one-cash-mover/map.md'
+    const full = path.join(docs, 'modules', 'one-cash-mover', 'map.md')
+    const first = await svc.scan()
+    await svc.readBatch(first.changed)
+    await settled()
+
+    events.length = 0
+    writeFileSync(full, '# edited before debounce\n')
+    const edited = await svc.scan()
+    await svc.readBatch(edited.changed)
+    expect(edited.changed).toContain(file)
+    expect(events.some((event) => event.changed.includes(file))).toBe(true)
+
+    await settled()
+    events.length = 0
+    rmSync(full)
+    const deleted = await svc.scan()
+    expect(deleted.removed).toContain(file)
+    expect(events.some((event) => event.removed.includes(file))).toBe(true)
+  })
+
+  it('returns differences from a warm page cache even after shared stamps are current', async () => {
+    const changedPath = 'modules/one-cash-mover/map.md'
+    const removedPath = 'modules/one-cash-mover/issues/01-inventory.md'
+    const changedFull = path.join(docs, ...changedPath.split('/'))
+    const removedFull = path.join(docs, ...removedPath.split('/'))
+    const first = await svc.scan()
+    const initialBatch = await svc.readBatch(first.changed)
+    const cachedMtimes = Object.fromEntries(initialBatch.files.map((file) => [file.path, file.mtime]))
+    const oldMtime = cachedMtimes[changedPath]
+
+    writeFileSync(changedFull, '# changed after cache\n')
+    const firstPage = await svc.scan()
+    expect(firstPage.changed).toEqual([changedPath])
+    await svc.readBatch(firstPage.changed)
+    rmSync(removedFull)
+
+    const secondPage = await svc.scan({ ...cachedMtimes, [changedPath]: oldMtime - 1 })
+
+    expect(secondPage.changed).toEqual([changedPath])
+    expect(secondPage.removed).toContain(removedPath)
   })
 
   it('treats an event with no file name (events the OS dropped) as an overflow: a full rescan with rescan:true', async () => {
@@ -106,6 +214,25 @@ describe('watcher', () => {
 })
 
 describe('cache', () => {
+  it('leaves temporary and corrupt cache files untouched for a remote read', async () => {
+    const cacheDir = path.join(tmp, 'cache')
+    await svc.saveCache('parser', { cached: true })
+    const cacheFile = readdirSync(cacheDir).find((name) => name.endsWith('.json'))!
+    const cachePath = path.join(cacheDir, cacheFile)
+    const tempPath = `${cachePath}.orphan.tmp`
+    writeFileSync(cachePath, '{')
+    writeFileSync(tempPath, 'unfinished')
+
+    await expect(svc.loadCache('parser', false)).resolves.toBeNull()
+
+    expect(existsSync(cachePath)).toBe(true)
+    expect(existsSync(tempPath)).toBe(true)
+
+    await expect(svc.loadCache('parser')).resolves.toBeNull()
+    expect(existsSync(cachePath)).toBe(false)
+    expect(existsSync(tempPath)).toBe(false)
+  })
+
   it.skipIf(process.platform !== 'win32')('keys the file by the lower-cased, slashed root, like Go', () => {
     expect(normRoot('E:\\Projects\\Docs\\')).toBe('e:/projects/docs')
     expect(normRoot('E:/Projects/Docs')).toBe('e:/projects/docs')

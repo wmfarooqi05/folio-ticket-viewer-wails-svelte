@@ -170,11 +170,14 @@ function isExcludedRoot(r: Roots, base: string): boolean {
 export class DocsService {
   private stamps = new Map<string, Stamp>() // path -> last delivered (or cached) stamp
   private stampsRoots: Roots | null = null
-  private announced = new Map<string, Stamp>() // what the watcher last reported, so a repeat flush is dropped
+  private seen = new Map<string, Stamp>() // disk state every page has been told about
+  private seenRoots: Roots | null = null
   private watcher: Watcher | null = null
   private closed = false
   private gen = 0
   private noSave = false // set by clearCache: nothing is written to the cache again until restart
+  private scanChain: Promise<unknown> = Promise.resolve()
+  private pendingRescan: Promise<ScanResult> | null = null
 
   constructor(
     private roots: () => Roots,
@@ -194,26 +197,53 @@ export class DocsService {
   }
 
   /** Drops the stamps and runs a full scan, so every file is in `changed`. */
-  async rescan(): Promise<ScanResult> {
-    this.stamps = new Map()
-    this.announced = new Map()
-    this.stampsRoots = null
-    await this.testHooks.afterRescanReset?.()
-    return this.scan(true)
+  rescan(): Promise<ScanResult> {
+    if (this.pendingRescan) return this.pendingRescan
+    let run!: Promise<ScanResult>
+    run = this.serialScan(async () => {
+      if (this.pendingRescan === run) this.pendingRescan = null
+      this.stamps = new Map()
+      this.stampsRoots = null
+      await this.testHooks.afterRescanReset?.()
+      return this.scanNow(true)
+    })
+    this.pendingRescan = run
+    void run.then(
+      () => {
+        if (this.pendingRescan === run) this.pendingRescan = null
+      },
+      () => {
+        if (this.pendingRescan === run) this.pendingRescan = null
+      },
+    )
+    return run
   }
 
-  /** Walks the configured roots and diffs against the known stamps; (re)starts the watcher first. */
-  async scan(forceAll = false): Promise<ScanResult> {
+  /** Walks the configured roots and diffs against the known stamps and optional page cache; (re)starts the watcher first. */
+  scan(indexMtimes?: Record<string, number>): Promise<ScanResult> {
+    return this.serialScan(() => this.scanNow(false, indexMtimes))
+  }
+
+  private serialScan<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.scanChain.then(() => {
+      if (this.closed) throw new Error('docs service is shut down')
+      return fn()
+    })
+    this.scanChain = run.catch(() => undefined)
+    return run
+  }
+
+  private async scanNow(forceAll = false, indexMtimes?: Record<string, number>): Promise<ScanResult> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.doScan(false, forceAll)
+        return await this.doScan(false, forceAll, indexMtimes)
       } catch (e) {
         if (!(e instanceof Superseded) || attempt >= 3) throw e
       }
     }
   }
 
-  private async doScan(announce: boolean, forceAll = false): Promise<ScanResult> {
+  private async doScan(announce: boolean, forceAll = false, indexMtimes?: Record<string, number>): Promise<ScanResult> {
     const r = this.roots()
     if (r.docs === '') throw new Error('no docs root is configured')
     refuseNetworkLinks(r)
@@ -227,20 +257,38 @@ export class DocsService {
     res.tooLarge.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     for (const [p, st] of found) {
       const old = this.stamps.get(p)
-      if (forceAll || !old || !same(old, st)) {
+      if (forceAll || !old || !same(old, st) || (indexMtimes !== undefined && (!Object.hasOwn(indexMtimes, p) || indexMtimes[p] !== st.mtime))) {
         res.changed.push(p)
-        if (announce) this.announced.set(p, st)
       }
     }
-    for (const p of [...this.stamps.keys()]) {
+    const known = new Set(this.stamps.keys())
+    if (indexMtimes !== undefined) for (const p of Object.keys(indexMtimes)) known.add(p)
+    for (const p of known) {
       if (!found.has(p)) {
         res.removed.push(p)
         this.stamps.delete(p)
       }
     }
-    for (const p of [...this.announced.keys()]) if (!found.has(p)) this.announced.delete(p)
     res.changed.sort()
     res.removed.sort()
+    const firstForRoots = !this.seenRoots || !sameRoots(this.seenRoots, r)
+    const seenChanged: string[] = []
+    const seenRemoved: string[] = []
+    if (firstForRoots) {
+      this.seen = new Map(found)
+    } else {
+      for (const [p, st] of found) {
+        const old = this.seen.get(p)
+        if (!old || !same(old, st)) seenChanged.push(p)
+      }
+      for (const p of this.seen.keys()) if (!found.has(p)) seenRemoved.push(p)
+      this.seen = new Map(found)
+    }
+    this.seenRoots = copyRoots(r)
+    seenChanged.sort()
+    seenRemoved.sort()
+    if (!firstForRoots && (announce || seenChanged.length > 0 || seenRemoved.length > 0))
+      this.send({ changed: seenChanged, removed: seenRemoved, rescan: announce })
     this.stampsRoots = copyRoots(r)
     return res
   }
@@ -298,7 +346,6 @@ export class DocsService {
       if (o.err) {
         // One unreadable file (a sharing violation, say) must not fail the batch.
         res.failed.push(p)
-        this.announced.delete(p)
       } else if (o.tooBig !== undefined) {
         // Delivered, as far as the server is concerned: the frontend holds a stub for it, so a later
         // delete is seen by scan and an unchanged file is not read again. scan's tooLarge says why.
@@ -307,7 +354,6 @@ export class DocsService {
       } else if (o.missing) {
         res.missing.push(p)
         this.stamps.delete(p)
-        this.announced.delete(p)
       } else {
         res.files.push(o.file!)
         this.stamps.set(p, o.stamp!)
@@ -378,57 +424,59 @@ export class DocsService {
   }
 
   /** The cached index, or null (no cache, corrupt, or another parser or root). A hit also loads the stamps. */
-  async loadCache(parserVersion: string): Promise<unknown> {
-    const r = this.roots()
-    if (r.docs === '') throw new Error('no docs root is configured')
-    this.stampsRoots = null
-    const file = this.cachePath(r)
-    // A crash between create and rename leaves a temp file behind: sweep them.
-    try {
-      for (const f of await readdir(this.cacheDir)) {
-        if (f.startsWith(path.basename(file) + '.') && f.endsWith('.tmp')) await unlink(path.join(this.cacheDir, f)).catch(() => {})
+  loadCache(parserVersion: string, local = true): Promise<unknown> {
+    return this.serial(async () => {
+      const r = this.roots()
+      if (r.docs === '') throw new Error('no docs root is configured')
+      this.stampsRoots = null
+      const file = this.cachePath(r)
+      if (local) {
+        // A crash between create and rename leaves a temp file behind: sweep them.
+        try {
+          for (const f of await readdir(this.cacheDir)) {
+            if (f.startsWith(path.basename(file) + '.') && f.endsWith('.tmp')) await unlink(path.join(this.cacheDir, f)).catch(() => {})
+          }
+        } catch {
+          /* no cache folder yet */
+        }
       }
-    } catch {
-      /* no cache folder yet */
-    }
-    let text: string
-    try {
-      text = await readFile(file, 'utf8')
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw e
-    }
-    let env: {
-      v?: number
-      parserVersion?: string
-      docsRoot?: string
-      roots?: string[]
-      excludedFolders?: string[]
-      stamps?: Record<string, [number, number, number]>
-      index?: unknown
-    }
-    try {
-      env = JSON.parse(text)
-      if (env.v !== CACHE_VERSION || env.index === undefined || env.index === null) throw new Error('bad envelope')
-    } catch {
-      await unlink(file).catch(() => {})
-      return null
-    }
-    if (
-      env.parserVersion !== parserVersion ||
-      env.docsRoot !== normRoot(r.docs) ||
-      !sameList(env.roots ?? [], r.roots) ||
-      !sameList(env.excludedFolders ?? [], r.excludedFolders)
-    ) {
-      // a miss: stamps from an earlier start must not make the next scan a diff against an index we do not have
-      this.stamps = new Map()
-      this.announced = new Map()
-      return null
-    }
-    this.stamps = new Map(Object.entries(env.stamps ?? {}).map(([p, v]) => [p, { mtime: v[0], size: v[1], ino: v[2] ?? -1 }]))
-    this.announced = new Map()
-    this.stampsRoots = copyRoots(r)
-    return env.index
+      let text: string
+      try {
+        text = await readFile(file, 'utf8')
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw e
+      }
+      let env: {
+        v?: number
+        parserVersion?: string
+        docsRoot?: string
+        roots?: string[]
+        excludedFolders?: string[]
+        stamps?: Record<string, [number, number, number]>
+        index?: unknown
+      }
+      try {
+        env = JSON.parse(text)
+        if (env.v !== CACHE_VERSION || env.index === undefined || env.index === null) throw new Error('bad envelope')
+      } catch {
+        if (local) await unlink(file).catch(() => {})
+        return null
+      }
+      if (
+        env.parserVersion !== parserVersion ||
+        env.docsRoot !== normRoot(r.docs) ||
+        !sameList(env.roots ?? [], r.roots) ||
+        !sameList(env.excludedFolders ?? [], r.excludedFolders)
+      ) {
+        // a miss: stamps from an earlier start must not make the next scan a diff against an index we do not have
+        this.stamps = new Map()
+        return null
+      }
+      this.stamps = new Map(Object.entries(env.stamps ?? {}).map(([p, v]) => [p, { mtime: v[0], size: v[1], ino: v[2] ?? -1 }]))
+      this.stampsRoots = copyRoots(r)
+      return env.index
+    })
   }
 
   /** Writes {envelope, stamps, index} atomically. */
@@ -475,18 +523,15 @@ export class DocsService {
     return gen
   }
 
-  /** Paths known (delivered or announced) under a directory prefix. */
+  /** Paths known by a page or already included in a live update under a directory prefix. */
   knownUnder(dir: string): string[] {
     const prefix = dir + '/'
-    return [...this.stamps.keys(), ...this.announced.keys()].filter((p) => p.startsWith(prefix))
+    return [...this.stamps.keys(), ...this.seen.keys()].filter((p) => p.startsWith(prefix))
   }
 
-  /**
-   * Turns a set of touched paths into a ChangeSet by stat, not by event type. A path whose stamp
-   * equals the delivered or the last announced one is dropped, which absorbs no-op saves and
-   * duplicate events. A gone path is removed only if it was known.
-   */
+  /** Turns touched paths into a ChangeSet by comparing the current disk state with `seen`. */
   async judge(paths: Iterable<string>): Promise<ChangeSet> {
+    await this.scanChain
     const cs: ChangeSet = { changed: [], removed: [], rescan: false }
     const current = this.roots()
     const docs = current.docs
@@ -510,19 +555,17 @@ export class DocsService {
     for (const pr of probes) {
       const p = pr.path
       if (pr.gone) {
-        if (this.stamps.has(p) || this.announced.has(p)) {
+        if (this.seen.has(p)) {
           cs.removed.push(p)
           this.stamps.delete(p)
-          this.announced.delete(p)
+          this.seen.delete(p)
         }
         continue
       }
       const cur = pr.cur!
-      const old = this.stamps.get(p)
+      const old = this.seen.get(p)
       if (old && same(old, cur)) continue
-      const a = this.announced.get(p)
-      if (a && same(a, cur)) continue
-      this.announced.set(p, cur)
+      this.seen.set(p, cur)
       cs.changed.push(p)
     }
     cs.changed.sort()
@@ -536,8 +579,11 @@ export class DocsService {
     for (let attempt = 0; ; attempt++) {
       if (this.closed || this.watcher !== expect) return
       try {
-        const res = await this.doScan(true, true)
-        this.send({ changed: res.changed, removed: res.removed, rescan: true })
+        const res = await this.serialScan(() => {
+          if (this.closed || this.watcher !== expect) return Promise.resolve(null)
+          return this.doScan(true, true)
+        })
+        if (!res) return
         return
       } catch (e) {
         if (e instanceof Superseded || attempt >= backoff.length) return

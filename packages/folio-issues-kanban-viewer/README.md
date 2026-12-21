@@ -28,14 +28,17 @@ two global installs would clash.)
 |---|---|
 | `<path>` or `--docs <path>` | the folder to read (a project, or only its docs folder), given once. `folio .` is this folder. Without it, the page asks for a path. |
 | `--evidence <folder>` | the folder agents stage evidence in (screenshots, videos). A ticket's evidence is shown only from inside it. For this run only; Settings can save one, and so can a ticket's evidence panel (Allow). |
-| `--port <n>` | listen on this port. Default: a random free port. |
+| `--port <n>` | listen on this port. Default: 4400, then a random free port if it is busy or refused. `0` picks a random free port; an explicit port is strict. |
+| `--lan` | also listen on this PC's IPv4 network addresses. Anyone on the local network can read the opened docs; changes are blocked. Windows Firewall may ask once. |
 | `--app` | open an Edge app window (no tabs or address bar) instead of a browser tab. Windows only; falls back to the normal browser if Edge is not found. |
 | `--no-open` | print the link but do not open the browser |
 | `--version` | print the version |
 | `--help` | usage |
 
-It prints a link whose token works once, and opens it. The server listens on 127.0.0.1 only, accepts only
-`localhost` and `127.0.0.1` as the host, and answers only to the browser that used the link.
+It prints a plain URL that works whenever it is opened, and opens it. Without `--lan`, the server listens on
+127.0.0.1 only and accepts `localhost` and `127.0.0.1` as the host. With `--lan`, it also prints URLs for this
+PC's network addresses. Anyone on the local network can read the opened docs, images and live updates, but
+cannot change settings, choose another folder or write the cache. Host and cross-site checks stay on.
 It never writes to your tickets. Stop it with Ctrl+C (under `npx` on Windows the shell may ask "Terminate batch job (Y/N)?": answer Y).
 
 **Excluded folders** are in Settings > Docs folder. A single name such as `archive` matches folders with that name at any depth; a path such as `modules/old` matches only that location below the opened folder. Excluded contents disappear from every view and image route, including hidden roots, and are not read or watched. Entries are saved as `excludedFolders` on this computer in `settings.json`, not in the repo, and add or remove takes effect immediately.

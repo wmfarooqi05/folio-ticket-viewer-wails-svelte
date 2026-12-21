@@ -42,7 +42,6 @@ function request(url: string, method = 'GET', body?: unknown): Promise<{ status:
         path: url,
         method,
         headers: {
-          cookie: `folio_session_${srv.port}=${srv.session}`,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
       },

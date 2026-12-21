@@ -46,10 +46,10 @@ afterEach(() => {
   setEvidence.mockReset()
 })
 
-async function render(rec: ReturnType<typeof ticket>, compact = false) {
+async function render(rec: ReturnType<typeof ticket>, compact = false, viewOnly = false) {
   // the scenarios tab fetches its text through the route
   globalThis.fetch = vi.fn(async () => new Response('1. Open a paid order. Expect the amount prefilled.')) as never
-  app = mount(EvidencePanel, { target: document.body, props: { rec, index: buildIndex([]), compact } })
+  app = mount(EvidencePanel, { target: document.body, props: { rec, index: buildIndex([]), compact, viewOnly } })
   flushSync()
   await new Promise((r) => setTimeout(r, 0))
   await new Promise((r) => setTimeout(r, 0))
@@ -117,6 +117,13 @@ describe('the evidence panel (ticket 40)', () => {
     const s = await render(ticket(block))
     expect(s?.textContent).toContain('started without an evidence folder')
     expect(s?.querySelector('.allow')).toBeNull()
+  })
+
+  it('view-only mode hides Allow and never saves an evidence folder', async () => {
+    evidenceFiles.mockResolvedValue({ root: '', folder: 'U:/Evidence/pay-05/', reachable: true, files: ALL.map((f) => ({ ...f, served: false, reason: 'root not set' })) })
+    const s = await render(ticket(EV), false, true)
+    expect(s?.querySelector('.allow-btn')).toBeNull()
+    expect(setEvidence).not.toHaveBeenCalled()
   })
 
   it('not reachable: a note, no file list, and evidenceFiles is still asked (the server is the judge)', async () => {

@@ -32,34 +32,34 @@ The printed link holds a token that works once and becomes a cookie. A second br
 ## To do
 
 **No token**
-- [ ] Remove the token, the session cookie, the 401 and everything only they used (`newToken`, `tokenMatches`, `cookieOf`, `cookieName`, `Options.token`, `Running.token`, `Running.session`). An old bookmark with `?token=…` just opens the page. `isSafeUrl` accepts only `http://127.0.0.1:<port>/`.
-- [ ] Keep the Host check, the Origin check, the JSON-only POST and every security header: they stop a website you visit from reading your docs through your browser, and nobody sees them.
-- [ ] Let a cross-site or same-site link open the page: a `GET` or `HEAD` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` to a path outside `/api/`, `/doc/` and `/evidence/`. Any other cross-site request stays 403.
+- [x] Remove the token, the session cookie, the 401 and everything only they used (`newToken`, `tokenMatches`, `cookieOf`, `cookieName`, `Options.token`, `Running.token`, `Running.session`). An old bookmark with `?token=…` just opens the page. `isSafeUrl` accepts only `http://127.0.0.1:<port>/`.
+- [x] Keep the Host check, the Origin check, the JSON-only POST and every security header: they stop a website you visit from reading your docs through your browser, and nobody sees them.
+- [x] Let a cross-site or same-site link open the page: a `GET` or `HEAD` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` to a path outside `/api/`, `/doc/` and `/evidence/`. Any other cross-site request stays 403.
 
 **Port**
-- [ ] Without `--port`, try 4400. If it is taken or refused (`EADDRINUSE`, `EACCES`), use a random free port and print one line saying so. `--port <n>` stays strict: taken is an error. `--port 0` is random. `start()` itself keeps its default of 0; the 4400 rule lives in the CLI.
-- [ ] Windows lets one process hold `0.0.0.0:4400` while another holds `127.0.0.1:4400`, and the browser then reaches the wrong Folio. So before listening on a fixed port, try to connect to `127.0.0.1:<port>`; an answer means it is taken.
+- [x] Without `--port`, try 4400. If it is taken or refused (`EADDRINUSE`, `EACCES`), use a random free port and print one line saying so. `--port <n>` stays strict: taken is an error. `--port 0` is random. `start()` itself keeps its default of 0; the 4400 rule lives in the CLI.
+- [x] Windows lets one process hold `0.0.0.0:4400` while another holds `127.0.0.1:4400`, and the browser then reaches the wrong Folio. So before listening on a fixed port, try to connect to `127.0.0.1:<port>`; an answer means it is taken.
 
 **`--lan`**
-- [ ] `start({ lan: true })` listens on `0.0.0.0`; without it, `127.0.0.1` as today. `Running` gains `lanUrls`: one per non-internal IPv4 address.
-- [ ] The Host check in LAN mode also accepts, with the right port, each IPv4 address this PC has now (read per request: DHCP changes them), its host name and `<host name>.local`. Never any other name. Without `--lan` it is unchanged.
-- [ ] The browser that opens on this PC still opens the `127.0.0.1` URL.
+- [x] `start({ lan: true })` listens on `0.0.0.0`; without it, `127.0.0.1` as today. `Running` gains `lanUrls`: one per non-internal IPv4 address.
+- [x] The Host check in LAN mode also accepts, with the right port, each IPv4 address this PC has now (read per request: DHCP changes them), its host name and `<host name>.local`. Never any other name. Without `--lan` it is unchanged.
+- [x] The browser that opens on this PC still opens the `127.0.0.1` URL.
 
 **Other machines are view-only**
-- [ ] A connection is local only when its socket address is loopback (`127.0.0.0/8`, `::1`, or either one IPv4-mapped). Never decide it from a header.
-- [ ] For any other connection `/api/` is an **allowlist**: `access`, `getConfig`, `docsFromCommandLine`, `getMapFiles`, `getExcludedFolders`, `getEvidence`, `evidenceFiles`, `scan`, `rescan`, `readFile`, `readBatch`, `loadCache`, `logTimings`. Everything else is 403 with a JSON `error` that says settings can be changed only on the PC that runs Folio. A new call is refused until someone lists it. `checkRoot` and `checkDocs` are refused too: they probe any folder on the disk. `saveCache` is refused so another machine cannot write an index this PC will show.
-- [ ] The new call `access` answers `{ viewOnly: boolean }`. When it is true the page hides or turns off the Settings button and its shortcut, Change folder, the evidence Allow button and Open in VS Code, never calls `saveCache`, and keeps panel widths and the sidebar state in the page only. No error toast shows in normal use. With no folder set yet, it says to choose one on the PC that runs Folio.
+- [x] A connection is local only when its socket address is loopback (`127.0.0.0/8`, `::1`, or either one IPv4-mapped). Never decide it from a header.
+- [x] For any other connection `/api/` is an **allowlist**: `access`, `getConfig`, `docsFromCommandLine`, `getMapFiles`, `getExcludedFolders`, `getEvidence`, `evidenceFiles`, `scan`, `rescan`, `readFile`, `readBatch`, `loadCache`, `logTimings`. Everything else is 403 with a JSON `error` that says settings can be changed only on the PC that runs Folio. A new call is refused until someone lists it. `checkRoot` and `checkDocs` are refused too: they probe any folder on the disk. `saveCache` is refused so another machine cannot write an index this PC will show.
+- [x] The new call `access` answers `{ viewOnly: boolean }`. When it is true the page hides or turns off the Settings button and its shortcut, Change folder, the evidence Allow button and Open in VS Code, never calls `saveCache`, and keeps panel widths and the sidebar state in the page only. No error toast shows in normal use. With no folder set yet, it says to choose one on the PC that runs Folio.
 
 **Several browsers at once** (rare with the token, normal now)
-- [ ] `scan` and `rescan` run one after another in `DocsService`, so two pages starting together never fail with `Superseded`.
-- [ ] The server's stamps are shared, so a page that reconnects after a gap cannot use a diff: another page may have taken the change already. On an `EventSource` reconnect the page does a full `indexStore.rescan()` instead of `scan`.
-- [ ] The limit of 4 event streams becomes 4 per client address, and 64 in all. A stream closed by the limit first gets the event `folio:replaced`; the page then closes its `EventSource` and shows as disconnected, so tabs do not push each other out in a loop.
+- [x] `scan` and `rescan` run one after another in `DocsService`, so two pages starting together never fail with `Superseded`.
+- [x] The server's stamps are shared, so a page that reconnects after a gap cannot use a diff: another page may have taken the change already. On an `EventSource` reconnect the page does a full `indexStore.rescan()` instead of `scan`.
+- [x] The limit of 4 event streams becomes 4 per client address, and 64 in all. A stream closed by the limit first gets the event `folio:replaced`; the page then closes its `EventSource` and shows as disconnected, so tabs do not push each other out in a loop.
 
 **Plain HTTP on a network address** is not a secure context, so `navigator.clipboard` is missing there.
-- [ ] Copying code and refs must not throw, and must work through a `document.execCommand('copy')` fallback in one shared helper.
+- [x] Copying code and refs must not throw, and must work through a `document.execCommand('copy')` fallback in one shared helper.
 
 **Docs**
-- [ ] Root `README.md`, package `README.md`, `SECURITY.md`, `--help`, the comments that describe the token, the 401 text in `backend-http.ts`, and the `Unreleased` entry in `CHANGELOG.md` (removing the token changes the security model: say so plainly).
+- [x] Root `README.md`, package `README.md`, `SECURITY.md`, `--help`, the comments that describe the token, the 401 text in `backend-http.ts`, and the `Unreleased` entry in `CHANGELOG.md` (removing the token changes the security model: say so plainly).
 
 ## Seams
 
@@ -102,4 +102,13 @@ Accepted by the owner, Dec 21, 2026: "they are just docs". The Host and cross-si
 
 ## Outcome
 
-*(empty)*
+Built Dec 21, 2026, by GPT Luna and reviewed by GPT Terra. **The final code has not been through the full checks**: the owner moved testing to another machine (this VM is short of RAM). What to run is in [the handoff](../handoff/exclude-folders-and-lan.md).
+
+- **Added after the review:**
+  - A request is local only when its socket address is loopback and its Host is `127.0.0.1` or `localhost`.
+  - Another machine's `loadCache` never deletes a file.
+  - Limits for other machines: 4 event streams per address and 60 in all, 2 scans per address, 4 MiB per request. This PC's own streams are counted apart, so another machine cannot push them out. This replaces the limit of 64 in the To do list.
+  - `DocsService` keeps `seen`, the disk state every page has been told about, so one page reading a file no longer hides the change from another.
+  - A warm start sends the times of the files it holds, so two pages that start together both get every change.
+  - A page whose stream is closed for good says "Not live: reload the page".
+- **Fixed by hand after the last test run:** `index-store.svelte.ts` reset `notLive` on the wrong object, and the "Not live" text showed only for a factory mirror.

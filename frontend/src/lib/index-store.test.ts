@@ -1,6 +1,7 @@
 // Ticket 47: the index cache is keyed by the parser version and the map file names.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StartTimings } from './index-engine'
+import { live } from './live.svelte'
 import { buildIndex } from './parser'
 
 const mocks = vi.hoisted(() => ({
@@ -25,7 +26,11 @@ vi.mock('./index-engine', () => ({ createIndexEngine: mocks.createIndexEngine })
 
 import { IndexStore, cacheKey, selectionMissingFromIndex } from './index-store.svelte'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  live.connected = false
+  live.notLive = false
+})
 
 describe('cacheKey', () => {
   it('differs when the names differ, and when their order does', () => {
@@ -44,6 +49,60 @@ describe('cacheKey collisions', () => {
 })
 
 describe('IndexStore.start', () => {
+  it('distinguishes terminal stream closure from a reconnecting stream', async () => {
+    vi.stubGlobal('__PARSER_VERSION__', 'test')
+    let state: ((connected: boolean, terminal?: boolean) => void) | undefined
+    mocks.createIndexEngine.mockReturnValue({
+      start: vi.fn().mockResolvedValue({ warm: false }),
+      dispose: vi.fn(),
+      rescan: vi.fn().mockResolvedValue(undefined),
+    })
+    mocks.onDocsChanged.mockImplementation((_handler, onState) => {
+      state = onState
+      return vi.fn()
+    })
+    mocks.getConfig.mockResolvedValue({ repoRoot: 'repo', docsDir: 'docs' })
+    mocks.getMapFiles.mockResolvedValue(['map.md'])
+    mocks.logTimings.mockResolvedValue(undefined)
+
+    const store = new IndexStore()
+    await store.start()
+
+    state?.(false, false)
+    expect(live.notLive).toBe(false)
+    state?.(false, true)
+    expect(live.notLive).toBe(true)
+    state?.(true)
+    expect(live.connected).toBe(true)
+    expect(live.notLive).toBe(false)
+    store.stop(false)
+  })
+
+  it('does not rescan on the first connection, but fully rescans after reconnect', async () => {
+    vi.stubGlobal('__PARSER_VERSION__', 'test')
+    let state: ((connected: boolean) => void) | undefined
+    const engine = { start: vi.fn().mockResolvedValue({ warm: false }), dispose: vi.fn(), rescan: vi.fn().mockResolvedValue(undefined) }
+    mocks.createIndexEngine.mockReturnValue(engine)
+    mocks.onDocsChanged.mockImplementation((_handler, onState) => {
+      state = onState
+      return vi.fn()
+    })
+    mocks.getConfig.mockResolvedValue({ repoRoot: 'repo', docsDir: 'docs' })
+    mocks.getMapFiles.mockResolvedValue(['map.md'])
+    mocks.logTimings.mockResolvedValue(undefined)
+
+    const store = new IndexStore()
+    await store.start()
+    state?.(true)
+    await Promise.resolve()
+    expect(engine.rescan).not.toHaveBeenCalled()
+
+    state?.(false)
+    state?.(true)
+    await vi.waitFor(() => expect(engine.rescan).toHaveBeenCalledOnce())
+    store.stop(false)
+  })
+
   it('disposes the old engine before awaiting inputs and keeps only the newest overlapping start', async () => {
     vi.stubGlobal('__PARSER_VERSION__', 'test')
     const engines: { start: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = []

@@ -53,7 +53,7 @@ export interface ChangeInfo {
 export interface EngineDeps {
   loadCache(parserVersion: string): Promise<unknown>
   saveCache(parserVersion: string, index: Index): Promise<void>
-  scan(): Promise<ScanInfo>
+  scan(indexMtimes?: Record<string, number>): Promise<ScanInfo>
   rescan(): Promise<ScanInfo>
   /** `failed` lists files that could not be read right now (a sharing violation). */
   readBatch(paths: string[]): Promise<{ files: SourceFile[]; missing: string[]; failed?: string[]; tooLarge?: TooLargeInfo[] }>
@@ -249,7 +249,10 @@ export function createIndexEngine(deps: EngineDeps, hooks: EngineHooks) {
         hooks.onStatus({ text: 'Scanning…', checking: false })
       }
 
-      const scan = await (hit ? deps.scan() : deps.rescan())
+      const cachedMtimes = hit
+        ? Object.fromEntries(Object.entries(base.files).map(([p, file]) => [p, file.mtime]))
+        : undefined
+      const scan = await (hit ? deps.scan(cachedMtimes) : deps.rescan())
       const scanMs = Math.round(deps.now() - t0)
       deps.log(`index: scan returned in ${scanMs} ms (walk ${scan.walkMs} ms, ${scan.changed.length} changed, ${scan.removed.length} removed)`)
 

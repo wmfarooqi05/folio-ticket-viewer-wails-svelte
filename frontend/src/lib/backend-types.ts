@@ -55,6 +55,7 @@ export interface ClearDataResult {
 }
 
 export interface Backend {
+  access(): Promise<{ viewOnly: boolean }>
   getConfig(): Promise<Settings>
   setConfig(patch: ConfigPatch): Promise<Settings>
   setSidebarWidth(width: number): Promise<number>
@@ -67,7 +68,7 @@ export interface Backend {
   openSettingsFile(): Promise<void>
   openInVSCode(path: string, line: number): Promise<void>
 
-  scan(): Promise<ScanResult>
+  scan(indexMtimes?: Record<string, number>): Promise<ScanResult>
   rescan(): Promise<ScanResult>
   readFile(path: string): Promise<string>
   loadCache(parserVersion: string): Promise<unknown>
@@ -87,7 +88,7 @@ export interface Backend {
   getExcludedFolders(): Promise<string[]>
   setExcludedFolders(folders: string[]): Promise<string[]>
   /** `onState`: web mode reports whether the event stream is connected (ticket 41's "Mirror live") */
-  onDocsChanged(handler: (cs: ChangeSet) => void, onState?: (connected: boolean) => void): () => void
+  onDocsChanged(handler: (cs: ChangeSet) => void, onState?: (connected: boolean, terminal?: boolean) => void): () => void
 
   /** Deletes the index cache now; on the desktop also schedules the WebView2 profile for the next start. */
   clearData(): Promise<ClearDataResult>

@@ -12,6 +12,7 @@ import { DEFAULT_MAP_FILES } from './parser'
 export const isWeb = false
 
 export const backend: Backend = {
+  access: async () => ({ viewOnly: false }),
   getConfig: () => ShellService.GetConfig(),
   setConfig: (patch) => ShellService.SetConfig(patch),
   setSidebarWidth: (width) => ShellService.SetSidebarWidth(width),

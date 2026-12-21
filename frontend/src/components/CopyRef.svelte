@@ -1,6 +1,7 @@
 <script lang="ts">
   // Copy a ticket ref ("pay 05") to paste into the agent's chat (ticket 38). Folio stays read-only:
   // the verdict is given in the chat, so this is the only action a Needs verification ticket offers.
+  import { copyText } from '../lib/clipboard'
   interface Props {
     ref: string
     /** 22px on a card, 24px in the ticket view (the mockup's sizes) */
@@ -16,7 +17,7 @@
     e.stopPropagation()
     clearTimeout(timer)
     try {
-      await navigator.clipboard.writeText(ref)
+      await copyText(ref)
       state = 'copied'
       timer = setTimeout(() => (state = 'idle'), 1500)
     } catch {
