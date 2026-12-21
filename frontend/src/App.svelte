@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte'
   import * as api from './lib/api'
   import type { Config } from './lib/api'
-  import { indexStore } from './lib/index-store.svelte'
+  import { indexStore, selectionMissingFromIndex } from './lib/index-store.svelte'
   import { fileAt } from './lib/parser'
   import { applyTheme, resolvedTheme } from './lib/theme/theme'
   import Logo from './components/Logo.svelte'
@@ -167,9 +167,11 @@
   // Re-render the open document silently when its file changed or vanished.
   $effect(() => {
     void indexStore.docVersion
+    const current = index
     const path = untrack(() => selected)
     if (untrack(() => view)) return // a cross-space view is showing, not the document
-    if (path && indexStore.touched(path)) void reloadSelected(path, indexStore.removed(path))
+    if (path && selectionMissingFromIndex(current?.files ?? null, path, indexStore.indexComplete)) void reloadSelected(path, true)
+    else if (path && indexStore.touched(path)) void reloadSelected(path, indexStore.removed(path))
   })
 
   let reloadToken = 0 // the newest reload wins; a slow read must not undo a deletion
@@ -178,7 +180,7 @@
     const mine = ++reloadToken
     if (gone) {
       text = null
-      docError = 'This file was deleted.'
+      docError = 'This file is not here any more: it was deleted or moved, or its folder is excluded in Settings.'
       return
     }
     try {
@@ -626,7 +628,14 @@
 </div>
 
 {#if settingsOpen && config}
-  <SettingsDialog {config} scan={scanInfo} onclose={() => (settingsOpen = false)} onsaved={settingsSaved} onmapfiles={() => void indexStore.start().catch(fail)} />
+  <SettingsDialog
+    {config}
+    scan={scanInfo}
+    onclose={() => (settingsOpen = false)}
+    onsaved={settingsSaved}
+    onmapfiles={() => void indexStore.start().catch(fail)}
+    onexcludedfolders={() => void indexStore.start().catch(fail)}
+  />
 {/if}
 
 {#if toast}

@@ -87,6 +87,10 @@ export const evidenceFiles = (ticketPath: string): Promise<EvidenceList> => back
 export const getMapFiles = (): Promise<string[]> => backend.getMapFiles()
 /** Saves the map file names; resolves to the list now in effect. */
 export const setMapFiles = (names: string[]): Promise<string[]> => backend.setMapFiles(names)
+/** The folder names and docs-relative paths excluded from the viewer (ticket 49). */
+export const getExcludedFolders = (): Promise<string[]> => backend.getExcludedFolders()
+/** Saves the excluded folders; resolves to the list now in effect. */
+export const setExcludedFolders = (folders: string[]): Promise<string[]> => backend.setExcludedFolders(folders)
 /** The URL the browser loads an evidence file from: by ticket and index, never by path. */
 export const evidenceUrl = (ticketPath: string, index: number): string =>
   `/evidence/${ticketPath.split('/').map(encodeURIComponent).join('/')}/${index}`

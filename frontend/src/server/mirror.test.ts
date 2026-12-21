@@ -22,7 +22,12 @@ beforeEach(() => {
   mkdirSync(mirror, { recursive: true })
   cpSync(fixture, mirror, { recursive: true })
   events = []
-  svc = new DocsService(() => ({ docs: mirror, roots: ROOTS }), (cs) => events.push(cs), path.join(tmp, 'cache'), { quiet: 100, max: 500 })
+  svc = new DocsService(
+    () => ({ docs: mirror, roots: ROOTS, excludedFolders: [] }),
+    (cs) => events.push(cs),
+    path.join(tmp, 'cache'),
+    { quiet: 100, max: 500 },
+  )
 })
 afterEach(() => {
   svc.shutdown()

@@ -11,7 +11,7 @@ npx folio-issues-kanban-viewer --docs <path>
 
 It downloads about 1.3 MB (4.4 MB unpacked). Most of that is Mermaid, KaTeX and highlight.js, for diagrams, maths and code, and the browser loads each only when a document needs it.
 
-`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A hidden folder such as `.factory` is read once you add it in Settings. A `map.md` or `README.md` with an `issues/` folder of numbered tickets beside it is shown as a list and a kanban board. A drive root is refused.
+`<path>` is any local folder. Folio reads every Markdown file inside it, in every subfolder, except under `node_modules` and folders that start with `.` or `_`. A hidden folder such as `.factory` is read once you add it in Settings. Settings can exclude a folder name at any depth, or one path relative to the opened folder. A `map.md` or `README.md` with an `issues/` folder of numbered tickets beside it is shown as a list and a kanban board. A drive root is refused.
 
 Or install it once:
 
@@ -37,6 +37,8 @@ two global installs would clash.)
 It prints a link whose token works once, and opens it. The server listens on 127.0.0.1 only, accepts only
 `localhost` and `127.0.0.1` as the host, and answers only to the browser that used the link.
 It never writes to your tickets. Stop it with Ctrl+C (under `npx` on Windows the shell may ask "Terminate batch job (Y/N)?": answer Y).
+
+**Excluded folders** are in Settings > Docs folder. A single name such as `archive` matches folders with that name at any depth; a path such as `modules/old` matches only that location below the opened folder. Excluded contents disappear from every view and image route, including hidden roots, and are not read or watched. Entries are saved as `excludedFolders` on this computer in `settings.json`, not in the repo, and add or remove takes effect immediately.
 
 A Windows shortcut for an app window: make a shortcut with the target
 `cmd /c folio-issues-kanban-viewer --app --docs "<path>"`. (Folio does not create the shortcut itself.)

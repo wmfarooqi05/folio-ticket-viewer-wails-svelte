@@ -4,6 +4,11 @@ What changed for users in each release of [`folio-issues-kanban-viewer`](https:/
 
 Each entry has a **Security** line. It names every publicly known vulnerability fixed in that release, with its advisory or CVE, or says there were none.
 
+## Unreleased
+
+- **Excluded folders** (ticket 49): Settings can hide a folder name at any depth or one docs-relative folder path from the tree and every view. Excluded files are not watched, read, cached or served as images. Add or remove takes effect at once; the list is saved on this computer, not in the repo.
+- **Security:** no vulnerabilities fixed.
+
 ## 0.1.4 — 2026-12-01
 
 Folio now reads the whole folder you open, not only its `docs/`, and you can add hidden folders such as `.factory`. The version is a patch number by the owner's choice; it adds features and changes what an opened project shows.

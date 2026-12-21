@@ -7,6 +7,7 @@
   import { checkPath, isNetworkPath, noRootsText, pickRoot } from '../lib/folder'
   import { docsRootPath } from '../lib/path'
   import EvidenceField from './EvidenceField.svelte'
+  import ExcludedFoldersField from './ExcludedFoldersField.svelte'
   import MapFilesField from './MapFilesField.svelte'
   import {
     SECTIONS,
@@ -32,6 +33,7 @@
     onclose,
     onsaved,
     onmapfiles,
+    onexcludedfolders,
   }: {
     config: Config
     scan: { count: number; walkMs: number } | null
@@ -39,6 +41,8 @@
     onsaved: (cfg: Config, rescan: boolean) => void
     /** the map file names were saved (ticket 47): the index is rebuilt with them */
     onmapfiles?: () => void
+    /** the excluded folder list was saved (ticket 49): the index is rebuilt with it */
+    onexcludedfolders?: () => void
   } = $props()
 
   const saved: Draft = untrack(() => draftFrom(config))
@@ -473,6 +477,7 @@
             {#if sec === 'folder' && api.isWeb}
               <EvidenceField />
               <MapFilesField onchanged={onmapfiles} />
+              <ExcludedFoldersField onchanged={onexcludedfolders} />
             {/if}
             {#if sec === 'data'}
               <div>

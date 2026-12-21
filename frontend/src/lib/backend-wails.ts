@@ -42,6 +42,10 @@ export const backend: Backend = {
   setMapFiles: async () => {
     throw new Error('map files need web mode')
   },
+  getExcludedFolders: async () => [],
+  setExcludedFolders: async () => {
+    throw new Error('excluded folders need web mode')
+  },
   onDocsChanged: (handler, onState) => {
     onState?.(true) // Wails events need no connection
     return Events.On('docs:changed', (e) => handler(e.data as ChangeSet))

@@ -1,6 +1,6 @@
 // What only the Node side needs: the cases the contract suite cannot share with Go (renaming a folder
 // that Go's per-directory watcher holds open), and the recovery path after a watcher error.
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -18,7 +18,12 @@ beforeEach(() => {
   docs = path.join(tmp, 'docs')
   cpSync(path.join(__dirname, '..', '..', '..', 'fixtures', 'docs'), docs, { recursive: true })
   events = []
-  svc = new DocsService(() => ({ docs, roots: ROOTS }), (cs) => events.push(cs), path.join(tmp, 'cache'), { quiet: 100, max: 500 })
+  svc = new DocsService(
+    () => ({ docs, roots: ROOTS, excludedFolders: [] }),
+    (cs) => events.push(cs),
+    path.join(tmp, 'cache'),
+    { quiet: 100, max: 500 },
+  )
 })
 afterEach(() => {
   svc.shutdown()
@@ -65,6 +70,22 @@ describe('watcher', () => {
     expect(events.find((e) => e.rescan)!.changed).toContain('modules/one-cash-mover/zz-missed.md')
   })
 
+  it('reports every walked file as changed when a read refills stamps during rescan', async () => {
+    const first = await svc.scan()
+    await svc.readBatch(first.changed)
+    let refilled = false
+    ;(svc.testHooks as any).afterRescanReset = async () => {
+      await svc.readBatch(first.changed)
+      refilled = true
+    }
+
+    const result = await svc.rescan()
+
+    expect(refilled).toBe(true)
+    expect(result.changed).toEqual(first.changed)
+    expect(result.removed).toEqual([])
+  })
+
   it('does a full rescan with rescan:true after the watched folder is replaced', async () => {
     const s = await svc.scan()
     await svc.readBatch(s.changed)
@@ -99,5 +120,22 @@ describe('safeJoin', () => {
   })
   it('allows a path that does not exist yet', async () => {
     await expect(safeJoin(docs, 'modules/not/there.md')).resolves.toBe(path.join(docs, 'modules', 'not', 'there.md'))
+  })
+
+  it('allows a missing path under an outside link but checks its real parent for exclusions', async (ctx) => {
+    const outside = path.join(tmp, 'outside')
+    mkdirSync(path.join(docs, 'modules', 'archive'), { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    try {
+      symlinkSync(outside, path.join(docs, 'modules', 'outside-link'), 'junction')
+      symlinkSync(path.join(docs, 'modules', 'archive'), path.join(docs, 'modules', 'archive-link'), 'junction')
+    } catch {
+      return ctx.skip()
+    }
+
+    await expect(safeJoin(docs, 'modules/outside-link/missing.md', ['outside'])).resolves.toBe(
+      path.join(docs, 'modules', 'outside-link', 'missing.md'),
+    )
+    await expect(safeJoin(docs, 'modules/archive-link/missing.md', ['archive'])).rejects.toThrow('excluded folder')
   })
 })

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { vscodeUrl } from '../lib/external'
 import { DEFAULT_MAP_FILES } from '../lib/parser'
 import type { Roots } from './docs'
-import { resolveMarkdown, skipDir } from './paths'
+import { isExcludedPath, resolveMarkdown, skipDir } from './paths'
 import * as S from './settings'
 
 /** The evidence root (ticket 39). `fromCommandLine`: --evidence set it for this run, over Settings. */
@@ -33,6 +33,9 @@ export function evidenceRootError(p: string): string {
 export const MAP_FILES_KEY = 'mapFiles'
 export const MAX_MAP_FILES = 10
 export const MAX_MAP_NAME = 100
+export const EXCLUDED_FOLDERS_KEY = 'excludedFolders'
+export const MAX_EXCLUDED_FOLDERS = 50
+export const MAX_EXCLUDED_FOLDER_LENGTH = 200
 
 /** The names as the setting keeps them: trimmed, a repeat in any case dropped (the first stays). */
 export function normaliseMapFiles(names: string[]): string[] {
@@ -59,6 +62,44 @@ export function mapFilesError(names: unknown): string {
     if (/[,<>:"|?*]/.test(n)) return `"${n}" has a character a file name can't have`
     if (n.startsWith('.')) return `"${n}" must not start with a dot`
     if (!/^.+\.md$/i.test(n)) return `"${n}" must end in .md`
+  }
+  return ''
+}
+
+/** The names and paths as the setting keeps them: forward slashes, without outer separators. */
+export function normaliseExcludedFolders(entries: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of entries) {
+    let value = entry.trim().replaceAll('\\', '/').replace(/\/+/g, '/')
+    while (value.startsWith('./')) value = value.slice(2)
+    value = value.replace(/\/+$/, '')
+    if (value === '' || seen.has(value.toLowerCase())) continue
+    seen.add(value.toLowerCase())
+    out.push(value)
+  }
+  return out
+}
+
+/** "" when `entries` may be the excluded folder list, else why not. */
+export function excludedFoldersError(entries: unknown): string {
+  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === 'string')) return 'must be a list of folders'
+  for (const raw of entries as string[]) {
+    if (/[\u0000-\u001f\u007f]/.test(raw)) return `"${raw}" has a control character`
+    const slashed = raw.trim().replaceAll('\\', '/').replace(/\/+/g, '/')
+    if (slashed === '') return 'a folder entry must not be empty'
+    if (slashed === '.' || slashed === './') return `"${raw}" must not be empty or the docs folder itself`
+    if (/^[A-Za-z]:/.test(slashed) || slashed.startsWith('/'))
+      return `"${raw}" must be a relative folder inside the docs folder`
+    const relative = slashed.startsWith('./') ? slashed.slice(2) : slashed
+    if (relative.split('/').some((part) => part === '.' || part === '..'))
+      return `"${raw}" must not contain . or .. parts`
+  }
+  const list = normaliseExcludedFolders(entries)
+  if (list.length > MAX_EXCLUDED_FOLDERS) return `at most ${MAX_EXCLUDED_FOLDERS} folders`
+  for (const entry of list) {
+    if (entry.length > MAX_EXCLUDED_FOLDER_LENGTH) return `"${entry}" is too long`
+    if (/[<>:"|?*]/.test(entry)) return `"${entry}" has a character a folder name can't have`
   }
   return ''
 }
@@ -132,10 +173,10 @@ const clean = (p: string) => {
 const SCAN_BUDGET = 20000
 
 /** True when dir holds a .md anywhere in scope (not under node_modules, dot folders or "_" folders). */
-function hasMarkdown(dir: string): boolean {
+function hasMarkdownAt(dir: string, excludedFolders: string[], baseRel: string): boolean {
   if (!isDir(dir)) return false
   let seen = 0
-  const walk = (d: string): boolean => {
+  const walk = (d: string, rel: string): boolean => {
     let entries
     try {
       entries = readdirSync(d, { withFileTypes: true })
@@ -145,16 +186,22 @@ function hasMarkdown(dir: string): boolean {
     for (const e of entries) {
       if (++seen > SCAN_BUDGET) return false
       if (e.isDirectory()) {
-        if (!skipDir(e.name) && walk(path.join(d, e.name))) return true
+        const childRel = rel ? `${rel}/${e.name}` : e.name
+        if (!skipDir(e.name) && !isExcludedPath(childRel, excludedFolders, true) && walk(path.join(d, e.name), childRel))
+          return true
       } else if (e.name.toLowerCase().endsWith('.md')) return true
     }
     return false
   }
-  return walk(dir)
+  return walk(dir, baseRel)
+}
+
+function hasMarkdown(dir: string, excludedFolders: string[] = []): boolean {
+  return hasMarkdownAt(dir, excludedFolders, '')
 }
 
 /** The docs folder's top-level folders that hold any .md, sorted (the same order as Go's byte sort for names in ASCII). */
-function topFolders(dir: string): string[] {
+function topFolders(dir: string, excludedFolders: string[] = []): string[] {
   if (!isDir(dir)) return []
   let entries
   try {
@@ -163,16 +210,31 @@ function topFolders(dir: string): string[] {
     return []
   }
   return entries
-    .filter((e) => e.isDirectory() && !skipDir(e.name) && hasMarkdown(path.join(dir, e.name)))
+    .filter(
+      (e) =>
+        e.isDirectory() &&
+        !skipDir(e.name) &&
+        !isExcludedPath(e.name, excludedFolders, true) &&
+        hasMarkdownAt(path.join(dir, e.name), excludedFolders, e.name),
+    )
     .map((e) => e.name)
     .sort()
 }
 
 /** Splits roots into those that exist under dir and those that do not. "." exists when the docs folder holds any .md. */
-const probe = (dir: string, roots: string[]) => {
+const probe = (dir: string, roots: string[], excludedFolders: string[] = []) => {
   const found: string[] = []
   const missing: string[] = []
-  for (const r of roots) ((S.isWholeRoot(r) ? hasMarkdown(dir) : isDir(path.join(dir, r))) ? found : missing).push(r)
+  for (const r of roots) {
+    if (!S.isWholeRoot(r) && isExcludedPath(r, excludedFolders, true)) {
+      missing.push(r)
+      continue
+    }
+    const root = S.isWholeRoot(r) ? dir : path.join(dir, r)
+    const exists = S.isWholeRoot(r) ? hasMarkdown(dir, excludedFolders) : isDir(root)
+    if (exists) found.push(r)
+    else missing.push(r)
+  }
   return { found, missing }
 }
 
@@ -205,7 +267,7 @@ const isHiddenRoot = (r: string) => S.isRootInside(r) && r.split(/[/\\]/).some((
  * layout; docs/ is no longer picked out of a project. Only a non-folder, a network path and a drive root are refused.
  * Hidden folders among the saved roots that exist in this folder stay selected, so adding one lasts.
  */
-export function inspectRoot(abs: string, saved: string[] = []): RootCheck {
+export function inspectRoot(abs: string, saved: string[] = [], excludedFolders: string[] = []): RootCheck {
   // a refusal names the usual roots in `missing`, as the Go app does
   const fail: RootCheck = { ok: false, repoRoot: '', docsDir: '', found: [], missing: [...S.DEFAULT_DOCS_ROOTS], message: '', suggested: [], folders: [] }
   // Web mode has no native folder dialog, so no network folder is ever "picked": always refused,
@@ -215,13 +277,29 @@ export function inspectRoot(abs: string, saved: string[] = []): RootCheck {
   if (!isDir(abs)) return { ...fail, message: 'that is not a folder' }
   abs = clean(abs)
   if (isDriveRoot(abs)) return { ...fail, message: DRIVE_ROOT_MESSAGE }
-  const hidden = saved.filter((r) => isHiddenRoot(r) && isDir(path.join(abs, r)))
-  const found = [...(hasMarkdown(abs) ? [S.WHOLE_DOCS_ROOT] : []), ...hidden]
-  return { ...fail, ok: true, repoRoot: path.dirname(abs), docsDir: path.basename(abs), missing: [], found, suggested: [S.WHOLE_DOCS_ROOT, ...hidden], folders: topFolders(abs) }
+  const hidden = saved.filter(
+    (r) => isHiddenRoot(r) && !isExcludedPath(r, excludedFolders, true) && isDir(path.join(abs, r)),
+  )
+  const found = [...(hasMarkdown(abs, excludedFolders) ? [S.WHOLE_DOCS_ROOT] : []), ...hidden]
+  return {
+    ...fail,
+    ok: true,
+    repoRoot: path.dirname(abs),
+    docsDir: path.basename(abs),
+    missing: [],
+    found,
+    suggested: [S.WHOLE_DOCS_ROOT, ...hidden],
+    folders: topFolders(abs, excludedFolders),
+  }
 }
 
 /** The pure part of CheckDocs: which roots exist under repoRoot/docsDir. OK means at least one. */
-export function inspectDocs(repoRoot: string, docsDir: string, roots: string[]): RootCheck {
+export function inspectDocs(
+  repoRoot: string,
+  docsDir: string,
+  roots: string[],
+  excludedFolders: string[] = [],
+): RootCheck {
   if (roots.length === 0) roots = S.DEFAULT_DOCS_ROOTS
   const rc: RootCheck = { ok: false, repoRoot, docsDir, found: [], missing: [...roots], message: '', suggested: [], folders: [] }
   const shape = S.rootShapeError(repoRoot)
@@ -231,10 +309,10 @@ export function inspectDocs(repoRoot: string, docsDir: string, roots: string[]):
   if (!S.isRelativeInside(docsDir)) return { ...rc, message: 'the docs folder must be inside the repo root' }
   if (roots.some((r) => !S.isRootInside(r))) return { ...rc, message: 'the docs roots must be folders inside the docs folder' }
   const docsPath = path.join(repoRoot, docsDir)
-  const p = probe(docsPath, roots)
+  const p = probe(docsPath, roots, excludedFolders)
   rc.found = p.found
   rc.missing = p.missing
-  rc.folders = topFolders(docsPath)
+  rc.folders = topFolders(docsPath, excludedFolders)
   rc.ok = p.found.length > 0
   if (!rc.ok) rc.message = expectsRootsMessage(roots)
   return rc
@@ -272,7 +350,7 @@ export class ShellService {
     this.loadError = l.corrupt ?? null
     this.loadWarnings = l.rejected.map((r) => `settings: ${file}: ${r.field}: ${r.message}; using the default`)
     if (docsOverride) {
-      const rc = inspectRoot(docsOverride, this.saved.docsRoots)
+      const rc = inspectRoot(docsOverride, this.saved.docsRoots, this.getExcludedFolders())
       if (!rc.ok) throw new Error(`--docs ${docsOverride}: ${rc.message}`)
       this.override = { repoRoot: rc.repoRoot, docsDir: rc.docsDir, docsRoots: [...rc.suggested] }
     }
@@ -286,6 +364,10 @@ export class ShellService {
       const err = mapFilesError(this.extra[MAP_FILES_KEY])
       if (err) this.loadWarnings.push(`settings: ${file}: ${MAP_FILES_KEY}: ${err}; using the default`)
     }
+    if (EXCLUDED_FOLDERS_KEY in this.extra) {
+      const err = excludedFoldersError(this.extra[EXCLUDED_FOLDERS_KEY])
+      if (err) this.loadWarnings.push(`settings: ${file}: ${EXCLUDED_FOLDERS_KEY}: ${err}; using the default`)
+    }
   }
 
   private effective(): S.Settings {
@@ -297,7 +379,7 @@ export class ShellService {
   /** What DocsService reads on every call. */
   roots = (): Roots => {
     const cfg = this.effective()
-    return { docs: S.docsPath(cfg), roots: [...cfg.docsRoots] }
+    return { docs: S.docsPath(cfg), roots: [...cfg.docsRoots], excludedFolders: this.getExcludedFolders() }
   }
 
   getConfig(): S.Settings {
@@ -357,6 +439,27 @@ export class ShellService {
     this.saved = base
     this.extra = extra
     return this.getMapFiles()
+  }
+
+  /** Excluded folder names and relative paths in effect (ticket 49). */
+  getExcludedFolders(): string[] {
+    const value = this.extra[EXCLUDED_FOLDERS_KEY]
+    return excludedFoldersError(value) === '' ? normaliseExcludedFolders(value as string[]) : []
+  }
+
+  /** Saves the excluded folder list; an empty list leaves no extra key behind. */
+  setExcludedFolders(entries: unknown): string[] {
+    const err = excludedFoldersError(entries)
+    if (err) throw new Error(`excluded folders: ${err}`)
+    const list = normaliseExcludedFolders(entries as string[])
+    const base = this.fresh(['window', 'sidebarWidth', 'panelWidth', 'sidebarCollapsed'])
+    const extra = { ...this.extra }
+    if (list.length === 0) delete extra[EXCLUDED_FOLDERS_KEY]
+    else extra[EXCLUDED_FOLDERS_KEY] = list
+    S.save(this.file, base, extra)
+    this.saved = base
+    this.extra = extra
+    return this.getExcludedFolders()
   }
 
   /** Picks up hand edits to settings.json, keeping the UI state held in memory. */
@@ -423,16 +526,16 @@ export class ShellService {
   }
 
   checkRoot(abs: string): RootCheck {
-    return inspectRoot(abs, this.saved.docsRoots)
+    return inspectRoot(abs, this.saved.docsRoots, this.getExcludedFolders())
   }
 
   checkDocs(repoRoot: string, docsDir: string, roots: string[]): RootCheck {
-    return inspectDocs(repoRoot, docsDir, roots)
+    return inspectDocs(repoRoot, docsDir, roots, this.getExcludedFolders())
   }
 
   /** The vscode:// URL for a ticket (path relative to the docs root). The browser opens it. */
   async vscodeUrl(p: string, line: number): Promise<string> {
-    const full = await resolveMarkdown(S.docsPath(this.effective()), p)
+    const full = await resolveMarkdown(S.docsPath(this.effective()), p, this.getExcludedFolders())
     return vscodeUrl(path.resolve(full), Math.trunc(line) || 0)
   }
 }

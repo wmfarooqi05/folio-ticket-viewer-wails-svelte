@@ -12,6 +12,8 @@ vi.mock('../lib/api', () => ({
   setEvidence: async () => ({ root: '', fromCommandLine: false, reachable: false }),
   getMapFiles: async () => ['map.md', 'README.md'],
   setMapFiles: async (n: string[]) => n,
+  getExcludedFolders: async () => [],
+  setExcludedFolders: async (folders: string[]) => folders,
   setConfig: async () => ({}),
   clearData: async () => ({}),
 }))
@@ -46,6 +48,12 @@ const chips = () => [...document.body.querySelectorAll<HTMLButtonElement>('butto
 const chip = (label: string) => chips().find((b) => b.textContent?.includes(label))
 
 describe('Settings docs roots', () => {
+  it('shows excluded folders beside the other web-only docs fields', async () => {
+    await render()
+    expect(document.body.textContent).toContain('Excluded folders')
+    expect(document.body.textContent).toContain('Saved on this computer, not in the repo.')
+  })
+
   it('lists the whole docs folder, the usual three and the found folders, with their dots', async () => {
     await render()
     const text = chips().map((b) => b.textContent?.replace(/\s+/g, ' ').trim())

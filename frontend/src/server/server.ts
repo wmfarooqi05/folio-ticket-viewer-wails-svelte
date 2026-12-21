@@ -93,6 +93,8 @@ export async function start(opts: Options): Promise<Running> {
     docsFromCommandLine: () => shell.docsFromCommandLine(),
     getMapFiles: () => shell.getMapFiles(),
     setMapFiles: ([n]) => shell.setMapFiles(n),
+    getExcludedFolders: () => shell.getExcludedFolders(),
+    setExcludedFolders: ([folders]) => shell.setExcludedFolders(folders),
     getEvidence: () => shell.getEvidence(),
     setEvidence: ([p]) => shell.setEvidence(str(p)),
     evidenceFiles: ([p]) => listEvidence(evidence, str(p)),
@@ -209,7 +211,8 @@ export async function start(opts: Options): Promise<Running> {
 
     if (rawPath === '/api/events') return events(req, res)
     if (rawPath.startsWith('/api/')) return api(req, res, rawPath.slice(5))
-    if (rawPath.startsWith(DOC_PREFIX)) return serveDocAsset(req, res, rawPath, shell.roots().docs)
+    if (rawPath.startsWith(DOC_PREFIX))
+      return serveDocAsset(req, res, rawPath, shell.roots().docs, shell.getExcludedFolders())
     if (rawPath.startsWith(EVIDENCE_PREFIX)) return serveEvidence(req, res, rawPath, evidence)
     return serveStatic(req, res, rawPath)
   }
