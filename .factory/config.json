@@ -1,0 +1,191 @@
+{
+  "configVersion": 1,
+  "workers": {
+    "boundary": "company",
+    "prefer": ["copilot-cli"],
+    "roles": { "build": "worker", "fix": "worker", "review": "worker", "research": "worker" },
+    "shell": ["node", "npm", "npx"]
+  },
+  "baseBranch": "main",
+  "modules": {
+    "root": ".",
+    "ignore": [
+      "fixtures/**",
+      "frontend/**",
+      "packages/**",
+      "docs/assets/**",
+      "docs/handoff/**"
+    ],
+    "legacyBefore": "2026-12-21"
+  },
+  "docsMap": "AGENTS.md",
+  "standards": "CONTRIBUTING.md",
+  "tracker": {
+    "kind": "none"
+  },
+  "gates": [
+    {
+      "id": "tickets",
+      "kind": "command",
+      "layer": "static",
+      "run": "factory check",
+      "when": {
+        "paths": [
+          "docs/issues/**",
+          "docs/map.md"
+        ]
+      }
+    },
+    {
+      "id": "typecheck",
+      "kind": "command",
+      "layer": "static",
+      "run": "node scripts/restore-bindings.mjs && npm --prefix frontend run check",
+      "when": {
+        "paths": [
+          "frontend/**"
+        ]
+      }
+    },
+    {
+      "id": "tests",
+      "kind": "command",
+      "layer": "test",
+      "run": "node scripts/restore-bindings.mjs && npm --prefix frontend test && npm --prefix frontend run test:contract",
+      "when": {
+        "paths": [
+          "frontend/**",
+          "scripts/**"
+        ]
+      }
+    },
+    {
+      "id": "build",
+      "kind": "command",
+      "layer": "static",
+      "run": "npm --prefix frontend run build:web && node scripts/size-check.mjs",
+      "when": {
+        "paths": [
+          "frontend/**",
+          "packages/**",
+          "scripts/**"
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "kind": "agent",
+      "layer": "review",
+      "skill": "factory review"
+    },
+    {
+      "id": "merge",
+      "kind": "human",
+      "layer": "human",
+      "note": "A person reviews and merges the pull request."
+    }
+  ],
+  "protected": [
+    ".factory/config.json"
+  ],
+  "branches": {
+    "delete": "never"
+  },
+  "limits": {
+    "heavyAtOnce": 1,
+    "heavyWarning": "This gate is heavy. Close what you can spare before it runs."
+  },
+  "evidence": {
+    "capture": null
+  },
+  "skills": {},
+  "pack": {
+    "version": "0.1.25",
+    "cli": "npx --yes github:wmfarooqi05/ai-software-factory#v0.1.25",
+    "files": {
+      ".claude/skills/factory/references/board.md": "d488d8e4e4b5304276e2320c762cacc457f47f74a6e6b7dde5523573638559fa",
+      ".claude/skills/factory/references/browser.md": "77e9742f243151fef571c9b1714c8bf108070b51d452c6e9f82eb54ef8f8f792",
+      ".claude/skills/factory/references/config.md": "2bd75eece97e24ff2d1e5203c5fdfd971d1b44253dc4c543344f2af72dd36d46",
+      ".claude/skills/factory/references/conventions.md": "b542b8e1482758bef42a3a6c3f53a04adbf22621a3298d330b89f4055ad02f88",
+      ".claude/skills/factory/references/debug.md": "8e1071f918d7495c23e6c1fcead07fd4e2126a72bb152706ae609fbe1394e4a2",
+      ".claude/skills/factory/references/distill-rules.md": "51a8662f8857bb3c102b423d9de17a1dc1bd730c5c6bb2f3a4ba35a6fea31ca9",
+      ".claude/skills/factory/references/distill.md": "d8ed3309ef66ed6318a31b86fb81d850e31b00739cf4c9dbeda4bedf32f950dd",
+      ".claude/skills/factory/references/evidence.md": "bbf251574c0bc4ac03819a52e3aed4b50265b5a85eb1a2c71ac1f5adfaedf649",
+      ".claude/skills/factory/references/facts.md": "aa04dd436f5953ddac6812366d384a4b2b2a324975449c896a8970b7ece38348",
+      ".claude/skills/factory/references/grill.md": "99892b2e97370dda5e4100e23ba89dbd0e941f82114bc95da3631977e748ce77",
+      ".claude/skills/factory/references/hunt.md": "4bd13a736a447936a03b358781a453fa691244a60a58d3daca049fdca66f84f2",
+      ".claude/skills/factory/references/incident.md": "7309bc12e8cb7c3c5b8a819158b181d233524ccdab5c287f8102ff5a64b871b7",
+      ".claude/skills/factory/references/lessons.md": "d35251ef30a3f66d89d8b85cd87e69eaea07bcc4b10c40e5a5376dd50489cfdb",
+      ".claude/skills/factory/references/new.md": "9b64c80cb94c83ecf3e8affd59bd37b501af76c54abeb602713111b4dd3f9bd8",
+      ".claude/skills/factory/references/observability.md": "4e21b5498807089221776828b6f44f2e2130e53705288599749a35b9d813281c",
+      ".claude/skills/factory/references/observe-hunt.md": "4506578a8a9806355fd4baaec9d9671b925e5b42a49c8e7afc005f8e88baf19c",
+      ".claude/skills/factory/references/perf-hunt.md": "b7deccd76ac27aa2cc40238be5953df46a6b660bdfd41e9c2b999dca86ff7d9c",
+      ".claude/skills/factory/references/performance.md": "ae1354459793a21071231c04c4b8e846057a84f2e0f57662e69881fb4fb07fb6",
+      ".claude/skills/factory/references/principles.md": "98e8edfa9117a755fd5587e62f83a5c796c803cf27a10bcdde1e75c5bffbb410",
+      ".claude/skills/factory/references/providers.md": "0bc773d16b51fba5f7db6135c63c877a016a08a7a74c8bf67a100b7a5bed5bfe",
+      ".claude/skills/factory/references/providers.schema.json": "f1a1c960ae30977ee9fec91ca2f34d0f4976dd0aa5a74a71b124e0f486e9fa87",
+      ".claude/skills/factory/references/pull-request.md": "398f417924cbbf6fb87b7472186c1785b3f6ac5e8019ad9f137267ffe5f7af21",
+      ".claude/skills/factory/references/queue.md": "f8d8a93ca5cdef8de0806789c9d5d4f25a68337ca7ae1259fe90c4417f756434",
+      ".claude/skills/factory/references/release.md": "7ac0811e556977260741493c6e9c9d1a0eebd62fa9ac7d68e3944a433f28f7eb",
+      ".claude/skills/factory/references/retire-gather.md": "97a14c78728c8514fb1c2cc09bbb224bd5f45d085af2523220f9fcad0229d082",
+      ".claude/skills/factory/references/retire-write.md": "32f52ca885f4156bf662b15dc6a4ce6e831784f2d099ae890f2c493df5e4932c",
+      ".claude/skills/factory/references/retire.md": "141b37a1edf61d5b32c35c94988756f8a30a1b51eef17f68b0e9b7222181090d",
+      ".claude/skills/factory/references/review.md": "c82b9a2f0717943dd39d5495d06e80dd80f8096da602fc3d989a30ac259a6071",
+      ".claude/skills/factory/references/roles.md": "49489fd5ef99f2926664ea40e909a5fa640f8543392cb8243379ce7ea43692c3",
+      ".claude/skills/factory/references/security-hunt.md": "14cfc6760300c00b798a71099e3b7423a68f504b9c296a9085f0e1ae48fbf9b9",
+      ".claude/skills/factory/references/security.md": "f5fe118590692b96c715ec34a99ebb77885729e1f9a39483c40f08f5e3e55609",
+      ".claude/skills/factory/references/ship.md": "74b3eb099116de550c1101bff057a569752d21909ed3c94d283fb97b0eda8f80",
+      ".claude/skills/factory/references/skills-sources.md": "8165937ad74fd3df38a8e89af6327e225039410c6fc589b8ef238f0e120ee05b",
+      ".claude/skills/factory/references/slicing.md": "14986922fcc685f408bd04e12fe7e567e530d55baab001a9c1161b60bc58598f",
+      ".claude/skills/factory/references/sync-check.md": "cba83c052b514dba216c16ff572251cc50e4de2f94003aed89dda112eccfacfd",
+      ".claude/skills/factory/references/sync.md": "c585257091075bc933e2670c07f856766aed12c061d3c25d0e1dd7924e46c80d",
+      ".claude/skills/factory/references/verification-guide.md": "9507b63bb5c5e1d25698d6e0cd0b66f1a34a61daf947795ea12120df04813d0b",
+      ".claude/skills/factory/references/verify.md": "2ff3b953d775cb4069e81d40aafb0afac7bf500574e01d7c6952f656c4be9f10",
+      ".claude/skills/factory/references/where.md": "ed4e21c385566353a070f66bb6f9b878e74b56a4b54d5347a3b3745a6be31a26",
+      ".claude/skills/factory/references/work.md": "e6a4ca90540e6a78e0d82f8da0954de1488845625210513be70750de60c04114",
+      ".claude/skills/factory/SKILL.md": "bc0fe2356058e2a67dae689ef7894ac2d920a7553cee6f6216438d2ae9fd50dc",
+      ".claude/skills/factory/skills/mattpocock/code-review/agents/openai.yaml": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352",
+      ".claude/skills/factory/skills/mattpocock/code-review/SKILL.md": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      ".claude/skills/factory/skills/mattpocock/codebase-design/agents/openai.yaml": "edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f",
+      ".claude/skills/factory/skills/mattpocock/codebase-design/DEEPENING.md": "f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1",
+      ".claude/skills/factory/skills/mattpocock/codebase-design/DESIGN-IT-TWICE.md": "c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a",
+      ".claude/skills/factory/skills/mattpocock/codebase-design/SKILL.md": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2",
+      ".claude/skills/factory/skills/mattpocock/diagnosing-bugs/agents/openai.yaml": "3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b",
+      ".claude/skills/factory/skills/mattpocock/diagnosing-bugs/scripts/hitl-loop.template.sh": "35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503",
+      ".claude/skills/factory/skills/mattpocock/diagnosing-bugs/SKILL.md": "849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d",
+      ".claude/skills/factory/skills/mattpocock/domain-modeling/ADR-FORMAT.md": "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0",
+      ".claude/skills/factory/skills/mattpocock/domain-modeling/agents/openai.yaml": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b",
+      ".claude/skills/factory/skills/mattpocock/domain-modeling/GLOSSARY-FORMAT.md": "21dcc40cdec8e151a829b98ab1517c1867bc444e3665134a98c6983411996801",
+      ".claude/skills/factory/skills/mattpocock/domain-modeling/SKILL.md": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3",
+      ".claude/skills/factory/skills/mattpocock/grill-with-docs/agents/openai.yaml": "94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9",
+      ".claude/skills/factory/skills/mattpocock/grill-with-docs/SKILL.md": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
+      ".claude/skills/factory/skills/mattpocock/grilling/agents/openai.yaml": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b",
+      ".claude/skills/factory/skills/mattpocock/grilling/SKILL.md": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+      ".claude/skills/factory/skills/mattpocock/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+      ".claude/skills/factory/skills/mattpocock/pr/agents/openai.yaml": "2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad",
+      ".claude/skills/factory/skills/mattpocock/pr/CREDITS.md": "a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497",
+      ".claude/skills/factory/skills/mattpocock/pr/SKILL.md": "ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd",
+      ".claude/skills/factory/skills/mattpocock/prototype/agents/openai.yaml": "5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc",
+      ".claude/skills/factory/skills/mattpocock/prototype/LOGIC.md": "f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9",
+      ".claude/skills/factory/skills/mattpocock/prototype/SKILL.md": "714de632d116bb73f65cdb5a882db15b9369a6713b9a47c0fad827848f0bfbe3",
+      ".claude/skills/factory/skills/mattpocock/prototype/UI.md": "723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3",
+      ".claude/skills/factory/skills/mattpocock/research/agents/openai.yaml": "9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d",
+      ".claude/skills/factory/skills/mattpocock/research/SKILL.md": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
+      ".claude/skills/factory/skills/mattpocock/retro/agents/openai.yaml": "cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c",
+      ".claude/skills/factory/skills/mattpocock/retro/SKILL.md": "33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696",
+      ".claude/skills/factory/skills/mattpocock/SOURCE.md": "eb21692bd6858fcf2b14f63ebba9b0887d132297676e1365f6368e111fd2466c",
+      ".claude/skills/factory/skills/mattpocock/tdd/agents/openai.yaml": "ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b",
+      ".claude/skills/factory/skills/mattpocock/tdd/mocking.md": "3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef",
+      ".claude/skills/factory/skills/mattpocock/tdd/SKILL.md": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0",
+      ".claude/skills/factory/skills/mattpocock/tdd/tests.md": "859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a",
+      ".claude/skills/factory/skills/mattpocock/wizard/agents/openai.yaml": "98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83",
+      ".claude/skills/factory/skills/mattpocock/wizard/SKILL.md": "bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1",
+      ".claude/skills/factory/skills/mattpocock/wizard/template.sh": "6566f147299bc6f1d941e64591ed04385416d543e11f96f564c7228f5018d0ed",
+      ".claude/skills/factory/skills/mattpocock/writing-for-agents/agents/openai.yaml": "eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b",
+      ".claude/skills/factory/skills/mattpocock/writing-for-agents/SKILL-MECHANICS.md": "c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059",
+      ".claude/skills/factory/skills/mattpocock/writing-for-agents/SKILL.md": "551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a",
+      ".claude/skills/factory/skills/README.md": "13da68f0c0f8267a73832f22389411eeeddd298a7d50ac7467e8ed41d4d219f4",
+      ".claude/skills/factory/skills.lock.json": "5e7461551d987449fbe69760003fb272e4fa75a3c8e7e2f909b56c8e406d4fb0"
+    }
+  }
+}

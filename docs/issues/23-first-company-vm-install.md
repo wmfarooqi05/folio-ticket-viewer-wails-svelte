@@ -1,6 +1,6 @@
 ---
 type: verify
-status: blocked
+status: open
 status_note: null
 waiting_on: null
 blocked_by: ["24"]
@@ -8,7 +8,7 @@ blocked_note: "needs the published npm package"
 related: ["15", "22"]
 superseded_by: null
 pr: []
-ado: []
+cards: []
 afk: false
 ---
 

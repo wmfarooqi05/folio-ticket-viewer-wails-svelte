@@ -8,7 +8,7 @@ blocked_note: "the owner sets \"Require two-factor authentication and disallow t
 related: ["17", "27", "28"]
 superseded_by: null
 pr: []
-ado: []
+cards: []
 afk: false
 ---
 

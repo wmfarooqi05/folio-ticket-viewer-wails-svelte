@@ -8,7 +8,7 @@ blocked_note: "the umbrella for the evidence work: 38 the board, 39 the route, 4
 related: ["33", "34", "35"]
 superseded_by: null
 pr: ["10", "11"]
-ado: []
+cards: []
 afk: false
 ---
 

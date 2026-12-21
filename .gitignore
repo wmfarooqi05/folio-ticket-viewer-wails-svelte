@@ -35,3 +35,9 @@ frontend/.vite/
 frontend/.vite-web/
 
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# local files the factory CLI writes (and evidence, which is attached from disk)
+.factory/runs/
+.factory/cache/
+.factory/worktrees/
+.factory/local.json
+/evidence/
