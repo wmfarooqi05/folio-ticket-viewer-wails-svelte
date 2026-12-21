@@ -95,6 +95,8 @@ Reached when:
 | 46 | [Open any folder](issues/46-open-any-folder.md) | build | — | — | in-review — Nov 23, 2026: built | — |
 | 47 | [Map files: map.md or README.md, set in Settings](issues/47-map-files.md) | build | — | — | in-review — Nov 23, 2026: built | — |
 | 48 | [A quoted folder that ends in a backslash](issues/48-quoted-folder-backslash.md) | bug | — | — | in-review — Nov 23, 2026: fixed | — |
+| 49 | [Exclude folders from the viewer](issues/49-exclude-folders-from-the-viewer.md) | build | — | — | open | — |
+| 50 | [Open by URL alone, and serve on the local network](issues/50-open-by-url-alone-and-serve-on-the-local-network.md) | build | [49](issues/49-exclude-folders-from-the-viewer.md) | — | open | — |
 <!-- tickets:end -->
 
 ## Decisions so far
