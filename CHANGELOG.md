@@ -4,7 +4,7 @@ What changed for users in each release of [`folio-issues-kanban-viewer`](https:/
 
 Each entry has a **Security** line. It names every publicly known vulnerability fixed in that release, with its advisory or CVE, or says there were none.
 
-## Unreleased
+## 0.1.5 — 2026-12-23
 
 - **Open by URL; optional LAN access** (ticket 50): local links work repeatedly without a token or cookie. Folio tries port 4400 first, then picks a random free port if it is busy or refused. `--lan` prints network URLs and lets other devices read the opened docs, images and live updates; they cannot change settings, choose another folder or write the cache. This changes the security model: anyone on this PC can open the URL, and anyone on the local network can read the docs when `--lan` is used. Host and cross-site checks remain; Windows Firewall may ask once.
 - **Excluded folders** (ticket 49): Settings can hide a folder name at any depth or one docs-relative folder path from the tree and every view. Excluded files are not watched, read, cached or served as images. Add or remove takes effect at once; the list is saved on this computer, not in the repo.
