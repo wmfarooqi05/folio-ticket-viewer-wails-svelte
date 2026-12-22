@@ -1,7 +1,7 @@
 ---
 type: build
-status: in-progress
-status_note: null
+status: in-review
+status_note: "Full checks pass on the final code; LAN, port fallback and live updates probed over HTTP"
 waiting_on: null
 blocked_by: ["49"]
 blocked_note: null

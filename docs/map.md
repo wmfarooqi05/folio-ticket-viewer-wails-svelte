@@ -96,7 +96,7 @@ Reached when:
 | 47 | [Map files: map.md or README.md, set in Settings](issues/47-map-files.md) | build | — | — | in-review — Nov 23, 2026: built | — |
 | 48 | [A quoted folder that ends in a backslash](issues/48-quoted-folder-backslash.md) | bug | — | — | in-review — Nov 23, 2026: fixed | — |
 | 49 | [Exclude folders from the viewer](issues/49-exclude-folders-from-the-viewer.md) | build | — | — | in-review — Dec 21, 2026: built; checked in a browser | — |
-| 50 | [Open by URL alone, and serve on the local network](issues/50-open-by-url-alone-and-serve-on-the-local-network.md) | build | [49](issues/49-exclude-folders-from-the-viewer.md) | — | in-progress | — |
+| 50 | [Open by URL alone, and serve on the local network](issues/50-open-by-url-alone-and-serve-on-the-local-network.md) | build | [49](issues/49-exclude-folders-from-the-viewer.md) | — | in-review — Full checks pass on the final code; LAN, port fallback and live updates probed over HTTP | — |
 <!-- tickets:end -->
 
 ## Decisions so far
