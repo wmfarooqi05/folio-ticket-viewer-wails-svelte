@@ -112,7 +112,7 @@ export const evidenceUrl = (ticketPath: string, index: number): string =>
   `/evidence/${ticketPath.split('/').map(encodeURIComponent).join('/')}/${index}`
 
 /** Subscribes to the debounced `docs:changed` event. Returns an unsubscribe function. */
-export const onDocsChanged = (handler: (cs: ChangeSet) => void, onState?: (connected: boolean) => void): (() => void) =>
+export const onDocsChanged = (handler: (cs: ChangeSet) => void, onState?: (connected: boolean, terminal?: boolean) => void): (() => void) =>
   backend.onDocsChanged(handler, onState)
 
 /**
