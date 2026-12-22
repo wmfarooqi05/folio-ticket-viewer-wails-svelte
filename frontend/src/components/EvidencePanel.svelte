@@ -17,8 +17,9 @@
     /** the right side panel: a summary only (the mockup's "opens in the middle") */
     compact?: boolean
     onpromote?: () => void
+    viewOnly?: boolean
   }
-  let { rec, index, compact = false, onpromote }: Props = $props()
+  let { rec, index, compact = false, onpromote, viewOnly = false }: Props = $props()
 
   const board = $derived(rec.board)
   const meta = $derived(rec.meta && 'waiting_on' in rec.meta ? rec.meta : null)
@@ -219,7 +220,7 @@
           Folio was started without an evidence folder, so these files are listed but not shown. Start it with
           <span class="font-mono">--evidence &lt;folder&gt;</span> or set the folder in Settings.
         </p>
-        {#if choices.length}
+        {#if choices.length && !viewOnly}
           <!-- ticket 45: one click saves a folder to Settings; Folio then shows the files tickets list inside it -->
           <div class="allow mt-10 rounded-lg px-12 py-10" role="group" aria-label="Allow an evidence folder">
             <p class="m-0 text-xs text-fg2">

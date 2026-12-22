@@ -10,9 +10,19 @@ import { buildIndex, DEFAULT_MAP_FILES, rootNameFor, updateIndex, type Index } f
 /** The cache key: the parser version and the map file names, so a changed list rebuilds the index (ticket 47). */
 export const cacheKey = (version: string, names: readonly string[]) => `${version}+maps=${JSON.stringify(names)}`
 
-class IndexStore {
+export function selectionMissingFromIndex(
+  files: Record<string, unknown> | null,
+  selected: string | null,
+  complete: boolean,
+): boolean {
+  return complete && !!files && selected !== null && !Object.hasOwn(files, selected)
+}
+
+export class IndexStore {
   /** The only index. Replaced, never mutated. */
   index = $state.raw<Index | null>(null)
+  /** True only when the latest start has published its complete index. */
+  indexComplete = $state(false)
   /** Footer text, and whether a warm start is still reconciling. */
   status = $state.raw({ text: '', checking: false })
   /**
@@ -31,6 +41,7 @@ class IndexStore {
   /** The map file names, read when start() runs; rescan() keeps them (ticket 47). */
   #mapFiles: string[] = [...DEFAULT_MAP_FILES]
   #gen = 0 // bumped by every start(); an older engine can no longer write here
+  #startRequest = 0
   #unsubscribe: (() => void) | null = null
   #changed = new Set<string>()
   #removed = new Set<string>()
@@ -45,31 +56,35 @@ class IndexStore {
   }
 
   /** Warm or cold start, then live refresh. Safe to call again after a root change. */
-  async start(): Promise<StartTimings> {
-    await this.#readRootName()
-    await this.#readMapFiles()
+  async start(): Promise<StartTimings | undefined> {
+    this.indexComplete = false
+    this.stop(false)
+    const request = ++this.#startRequest
+    const [rootName, mapFiles] = await Promise.all([this.#readRootName(), this.#readMapFiles()])
+    if (request !== this.#startRequest) return
+    this.#rootName = rootName
+    this.#mapFiles = mapFiles
     return this.#start()
   }
 
-  async #readMapFiles() {
+  async #readMapFiles(): Promise<string[]> {
     try {
-      this.#mapFiles = await api.getMapFiles()
+      return await api.getMapFiles()
     } catch {
-      this.#mapFiles = [...DEFAULT_MAP_FILES]
+      return [...DEFAULT_MAP_FILES]
     }
   }
 
-  async #readRootName() {
+  async #readRootName(): Promise<string> {
     try {
       const cfg = await api.getConfig()
-      this.#rootName = rootNameFor(cfg.repoRoot, cfg.docsDir)
+      return rootNameFor(cfg.repoRoot, cfg.docsDir)
     } catch {
-      this.#rootName = ''
+      return ''
     }
   }
 
   #start(): Promise<StartTimings> {
-    this.stop(false) // a newer generation follows: the old engine must not save its index
     this.index = null
     this.tooLarge = {}
     const names = this.#mapFiles
@@ -79,7 +94,7 @@ class IndexStore {
       {
         loadCache: api.loadCache,
         saveCache: api.saveCache,
-        scan: async () => normalise(await api.scan()),
+        scan: async (indexMtimes) => normalise(await api.scan(indexMtimes)),
         rescan: async () => normalise(await api.rescan()),
         readBatch: api.readBatch,
         updateIndex,
@@ -105,6 +120,9 @@ class IndexStore {
       },
     )
     const engine = this.#engine
+    let connectedOnce = false
+    let wasConnected = false
+    liveState.notLive = false
     this.#unsubscribe = api.onDocsChanged(
       (cs) => {
         if ((cs.changed?.length ?? 0) + (cs.removed?.length ?? 0) > 0) liveState.lastChange = Date.now()
@@ -112,9 +130,18 @@ class IndexStore {
           .applyChangeSet({ changed: cs.changed ?? [], removed: cs.removed ?? [], rescan: !!cs.rescan })
           .catch((err) => console.error('docs:changed failed', err))
       },
-      (connected) => (liveState.connected = connected),
+      (connected, terminal) => {
+        if (connected && connectedOnce && !wasConnected) {
+          void this.rescan().catch((err) => console.error('reconnect rescan failed', err))
+        }
+        if (connected) connectedOnce = true
+        wasConnected = connected
+        liveState.connected = connected
+        liveState.notLive = connected ? false : terminal === true
+      },
     )
     return engine.start().then((t) => {
+      if (live()) this.indexComplete = true
       // The start timings go to the Go log once; nothing else crosses IPC for logging.
       void api
         .logTimings(
@@ -127,11 +154,12 @@ class IndexStore {
 
   /** Ctrl+R, and a root change in Settings. Rebuilds from every file. */
   async rescan(): Promise<void> {
-    await this.#readRootName() // a new folder is a new root name
+    this.#rootName = await this.#readRootName() // a new folder is a new root name
     return this.#engine ? this.#engine.rescan() : undefined
   }
 
   stop(save = true) {
+    this.#startRequest++
     this.#gen++ // invalidates the running engine's hooks at once
     this.#unsubscribe?.()
     this.#unsubscribe = null

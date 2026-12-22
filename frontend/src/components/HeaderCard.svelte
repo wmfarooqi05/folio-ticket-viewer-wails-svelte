@@ -14,8 +14,9 @@
     onopen: (path: string, fragment: string | null) => void
     onexternal: (url: string) => void
     onvscode: () => void
+    viewOnly?: boolean
   }
-  let { rec, index, urls, onopen, onexternal, onvscode }: Props = $props()
+  let { rec, index, urls, onopen, onexternal, onvscode, viewOnly = false }: Props = $props()
 
   const meta = $derived(rec.meta as TicketMeta)
   const blockers = $derived(chipsFor(rec, 'blocked_by', index))
@@ -44,13 +45,15 @@
       >
     {/if}
     <span class="flex-1"></span>
-    <button
-      type="button"
-      class="inline-flex h-28 items-center gap-7 rounded-md border border-line2 bg-card px-10 text-[12px] font-medium text-fg hover:border-acc hover:text-acc"
-      onclick={onvscode}
-    >
-      <Icon name="square-code" size={13} />Open in VS Code
-    </button>
+    {#if !viewOnly}
+      <button
+        type="button"
+        class="inline-flex h-28 items-center gap-7 rounded-md border border-line2 bg-card px-10 text-[12px] font-medium text-fg hover:border-acc hover:text-acc"
+        onclick={onvscode}
+      >
+        <Icon name="square-code" size={13} />Open in VS Code
+      </button>
+    {/if}
   </div>
 
   <h1 class="mt-8 mb-12 text-xl leading-[1.25] font-semibold tracking-[-0.02em] [text-wrap:pretty]">{rec.title}</h1>

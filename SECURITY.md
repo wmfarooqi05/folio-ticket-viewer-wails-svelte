@@ -20,8 +20,10 @@ This is a one-person project, so these are targets, not promises:
 
 ## What is covered
 
-- The npm package `folio-issues-kanban-viewer`, and its web mode: the local server (127.0.0.1 only, one-time link token,
-  host check, read-only access to your docs) and the browser page it serves. Only the latest published version
+- The npm package `folio-issues-kanban-viewer`, and its web mode: the local server (no URL token or cookie,
+  Host and cross-site checks, read-only LAN access when started with `--lan`) and the browser page it serves.
+  Without `--lan`, the server listens on 127.0.0.1; with it, anyone on the local network can read the opened docs.
+  Only the latest published version
   gets fixes.
 
 ## What is not covered

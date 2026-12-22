@@ -2,11 +2,11 @@
 // read in batches, the stamps, the cache and the watcher. It never parses a ticket and
 // never keeps file text.
 import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, watch, type FSWatcher } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync, writeFileSync, watch, type FSWatcher } from 'node:fs'
 import { lstat, open, readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { inScope, resolveMarkdown, skipDir } from './paths'
+import { ERR_EXCLUDED, inScope, isExcludedPath, PathError, resolveMarkdown, skipDir } from './paths'
 import { pathReachesNetwork } from './settings'
 
 export const CHANGED_EVENT = 'docs:changed'
@@ -96,6 +96,7 @@ export interface ChangeSet {
 export interface Roots {
   docs: string
   roots: string[]
+  excludedFolders: string[]
 }
 
 /**
@@ -110,7 +111,10 @@ interface Stamp {
 }
 const same = (a: Stamp, b: Stamp) => a.mtime === b.mtime && a.size === b.size && a.ino === b.ino
 const stampOf = (st: { mtimeMs: number; size: number; ino: number | bigint }): Stamp => ({ mtime: Math.floor(st.mtimeMs), size: st.size, ino: Number(st.ino) })
-const sameRoots = (a: Roots, b: Roots) => a.docs === b.docs && a.roots.length === b.roots.length && a.roots.every((r, i) => r === b.roots[i])
+const sameRoots = (a: Roots, b: Roots) =>
+  a.docs === b.docs &&
+  sameList(a.roots, b.roots) &&
+  sameList(a.excludedFolders, b.excludedFolders)
 
 class Superseded extends Error {}
 
@@ -135,9 +139,10 @@ export function isFolioCacheDir(dir: string): boolean {
  * docs/modules is a symlink to \\host\share would start SMB on the first stat. Runs before the watcher and the walk.
  */
 export function refuseNetworkLinks(r: Roots): void {
+  const bases = r.roots.map((root) => path.join(r.docs, root)).filter((base) => !isExcludedRoot(r, base))
+  if (bases.length === 0) return
   if (pathReachesNetwork(r.docs)) throw new Error(`the docs folder ${r.docs} leads to a network path through a link`)
-  for (const root of r.roots) {
-    const base = path.join(r.docs, root)
+  for (const base of bases) {
     if (pathReachesNetwork(base)) throw new Error(`the docs root ${base} leads to a network path through a link`)
   }
 }
@@ -149,13 +154,30 @@ export function normRoot(docs: string): string {
   return n.replaceAll('\\', '/').toLowerCase()
 }
 
+function isExcludedRoot(r: Roots, base: string): boolean {
+  const asked = path.relative(r.docs, base).split(path.sep).join('/')
+  if (isExcludedPath(asked, r.excludedFolders, true)) return true
+  if (pathReachesNetwork(base) || pathReachesNetwork(r.docs)) return false
+  let rel = asked
+  try {
+    rel = path.relative(realpathSync(r.docs), realpathSync(base))
+  } catch {
+    /* a missing root is skipped by the caller */
+  }
+  return isExcludedPath(rel.split(path.sep).join('/'), r.excludedFolders, true)
+}
+
 export class DocsService {
   private stamps = new Map<string, Stamp>() // path -> last delivered (or cached) stamp
-  private announced = new Map<string, Stamp>() // what the watcher last reported, so a repeat flush is dropped
+  private stampsRoots: Roots | null = null
+  private seen = new Map<string, Stamp>() // disk state every page has been told about
+  private seenRoots: Roots | null = null
   private watcher: Watcher | null = null
   private closed = false
   private gen = 0
   private noSave = false // set by clearCache: nothing is written to the cache again until restart
+  private scanChain: Promise<unknown> = Promise.resolve()
+  private pendingRescan: Promise<ScanResult> | null = null
 
   constructor(
     private roots: () => Roots,
@@ -175,24 +197,53 @@ export class DocsService {
   }
 
   /** Drops the stamps and runs a full scan, so every file is in `changed`. */
-  async rescan(): Promise<ScanResult> {
-    this.stamps = new Map()
-    this.announced = new Map()
-    return this.scan()
+  rescan(): Promise<ScanResult> {
+    if (this.pendingRescan) return this.pendingRescan
+    let run!: Promise<ScanResult>
+    run = this.serialScan(async () => {
+      if (this.pendingRescan === run) this.pendingRescan = null
+      this.stamps = new Map()
+      this.stampsRoots = null
+      await this.testHooks.afterRescanReset?.()
+      return this.scanNow(true)
+    })
+    this.pendingRescan = run
+    void run.then(
+      () => {
+        if (this.pendingRescan === run) this.pendingRescan = null
+      },
+      () => {
+        if (this.pendingRescan === run) this.pendingRescan = null
+      },
+    )
+    return run
   }
 
-  /** Walks the configured roots and diffs against the known stamps; (re)starts the watcher first. */
-  async scan(): Promise<ScanResult> {
+  /** Walks the configured roots and diffs against the known stamps and optional page cache; (re)starts the watcher first. */
+  scan(indexMtimes?: Record<string, number>): Promise<ScanResult> {
+    return this.serialScan(() => this.scanNow(false, indexMtimes))
+  }
+
+  private serialScan<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.scanChain.then(() => {
+      if (this.closed) throw new Error('docs service is shut down')
+      return fn()
+    })
+    this.scanChain = run.catch(() => undefined)
+    return run
+  }
+
+  private async scanNow(forceAll = false, indexMtimes?: Record<string, number>): Promise<ScanResult> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.doScan(false)
+        return await this.doScan(false, forceAll, indexMtimes)
       } catch (e) {
         if (!(e instanceof Superseded) || attempt >= 3) throw e
       }
     }
   }
 
-  private async doScan(announce: boolean): Promise<ScanResult> {
+  private async doScan(announce: boolean, forceAll = false, indexMtimes?: Record<string, number>): Promise<ScanResult> {
     const r = this.roots()
     if (r.docs === '') throw new Error('no docs root is configured')
     refuseNetworkLinks(r)
@@ -206,20 +257,39 @@ export class DocsService {
     res.tooLarge.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     for (const [p, st] of found) {
       const old = this.stamps.get(p)
-      if (!old || !same(old, st)) {
+      if (forceAll || !old || !same(old, st) || (indexMtimes !== undefined && (!Object.hasOwn(indexMtimes, p) || indexMtimes[p] !== st.mtime))) {
         res.changed.push(p)
-        if (announce) this.announced.set(p, st)
       }
     }
-    for (const p of [...this.stamps.keys()]) {
+    const known = new Set(this.stamps.keys())
+    if (indexMtimes !== undefined) for (const p of Object.keys(indexMtimes)) known.add(p)
+    for (const p of known) {
       if (!found.has(p)) {
         res.removed.push(p)
         this.stamps.delete(p)
       }
     }
-    for (const p of [...this.announced.keys()]) if (!found.has(p)) this.announced.delete(p)
     res.changed.sort()
     res.removed.sort()
+    const firstForRoots = !this.seenRoots || !sameRoots(this.seenRoots, r)
+    const seenChanged: string[] = []
+    const seenRemoved: string[] = []
+    if (firstForRoots) {
+      this.seen = new Map(found)
+    } else {
+      for (const [p, st] of found) {
+        const old = this.seen.get(p)
+        if (!old || !same(old, st)) seenChanged.push(p)
+      }
+      for (const p of this.seen.keys()) if (!found.has(p)) seenRemoved.push(p)
+      this.seen = new Map(found)
+    }
+    this.seenRoots = copyRoots(r)
+    seenChanged.sort()
+    seenRemoved.sort()
+    if (!firstForRoots && (announce || seenChanged.length > 0 || seenRemoved.length > 0))
+      this.send({ changed: seenChanged, removed: seenRemoved, rescan: announce })
+    this.stampsRoots = copyRoots(r)
     return res
   }
 
@@ -228,12 +298,26 @@ export class DocsService {
     const r = this.roots()
     // Validate every path first, so one bad path fails the whole call before any I/O.
     const fulls: string[] = []
-    for (const p of paths) fulls.push(await resolveMarkdown(r.docs, p))
+    const excluded = new Set<number>()
+    for (let i = 0; i < paths.length; i++) {
+      try {
+        fulls.push(await resolveMarkdown(r.docs, paths[i], r.excludedFolders))
+      } catch (e) {
+        if (e instanceof PathError && e.message === ERR_EXCLUDED) {
+          fulls.push('')
+          excluded.add(i)
+        } else throw e
+      }
+    }
     type Out = { file?: SourceFile; stamp?: Stamp; missing?: boolean; err?: unknown; tooBig?: number }
     const out: Out[] = new Array(paths.length)
     let next = 0
     const worker = async () => {
       for (let i = next++; i < paths.length; i = next++) {
+        if (excluded.has(i)) {
+          out[i] = { missing: true }
+          continue
+        }
         try {
           const st = await stat(fulls[i])
           // A FIFO or a device named *.md: opening it could block. Not a document.
@@ -262,7 +346,6 @@ export class DocsService {
       if (o.err) {
         // One unreadable file (a sharing violation, say) must not fail the batch.
         res.failed.push(p)
-        this.announced.delete(p)
       } else if (o.tooBig !== undefined) {
         // Delivered, as far as the server is concerned: the frontend holds a stub for it, so a later
         // delete is seen by scan and an unchanged file is not read again. scan's tooLarge says why.
@@ -271,7 +354,6 @@ export class DocsService {
       } else if (o.missing) {
         res.missing.push(p)
         this.stamps.delete(p)
-        this.announced.delete(p)
       } else {
         res.files.push(o.file!)
         this.stamps.set(p, o.stamp!)
@@ -282,7 +364,8 @@ export class DocsService {
 
   /** One file's text for rendering. It does not touch stamps. */
   async readFile(p: string): Promise<string> {
-    const full = await resolveMarkdown(this.roots().docs, p)
+    const r = this.roots()
+    const full = await resolveMarkdown(r.docs, p, r.excludedFolders)
     const st = await stat(full)
     if (!st.isFile()) throw new Error('not a regular file')
     if (st.size > MAX_FILE_BYTES) throw new Error(tooLargeMessage(st.size))
@@ -331,7 +414,7 @@ export class DocsService {
     return run
   }
   /** @internal for tests: runs after the envelope is built and before the file is written */
-  testHooks: { beforeCacheWrite?: () => Promise<void> } = {}
+  testHooks: { afterRescanReset?: () => Promise<void>; beforeCacheWrite?: () => Promise<void> } = {}
 
   // ---- cache (cache.go) --------------------------------------------------------
 
@@ -341,42 +424,59 @@ export class DocsService {
   }
 
   /** The cached index, or null (no cache, corrupt, or another parser or root). A hit also loads the stamps. */
-  async loadCache(parserVersion: string): Promise<unknown> {
-    const r = this.roots()
-    if (r.docs === '') throw new Error('no docs root is configured')
-    const file = this.cachePath(r)
-    // A crash between create and rename leaves a temp file behind: sweep them.
-    try {
-      for (const f of await readdir(this.cacheDir)) {
-        if (f.startsWith(path.basename(file) + '.') && f.endsWith('.tmp')) await unlink(path.join(this.cacheDir, f)).catch(() => {})
+  loadCache(parserVersion: string, local = true): Promise<unknown> {
+    return this.serial(async () => {
+      const r = this.roots()
+      if (r.docs === '') throw new Error('no docs root is configured')
+      this.stampsRoots = null
+      const file = this.cachePath(r)
+      if (local) {
+        // A crash between create and rename leaves a temp file behind: sweep them.
+        try {
+          for (const f of await readdir(this.cacheDir)) {
+            if (f.startsWith(path.basename(file) + '.') && f.endsWith('.tmp')) await unlink(path.join(this.cacheDir, f)).catch(() => {})
+          }
+        } catch {
+          /* no cache folder yet */
+        }
       }
-    } catch {
-      /* no cache folder yet */
-    }
-    let text: string
-    try {
-      text = await readFile(file, 'utf8')
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw e
-    }
-    let env: { v?: number; parserVersion?: string; docsRoot?: string; roots?: string[]; stamps?: Record<string, [number, number, number]>; index?: unknown }
-    try {
-      env = JSON.parse(text)
-      if (env.v !== CACHE_VERSION || env.index === undefined || env.index === null) throw new Error('bad envelope')
-    } catch {
-      await unlink(file).catch(() => {})
-      return null
-    }
-    if (env.parserVersion !== parserVersion || env.docsRoot !== normRoot(r.docs) || !sameList(env.roots ?? [], r.roots)) {
-      // a miss: stamps from an earlier start must not make the next scan a diff against an index we do not have
-      this.stamps = new Map()
-      this.announced = new Map()
-      return null
-    }
-    this.stamps = new Map(Object.entries(env.stamps ?? {}).map(([p, v]) => [p, { mtime: v[0], size: v[1], ino: v[2] ?? -1 }]))
-    this.announced = new Map()
-    return env.index
+      let text: string
+      try {
+        text = await readFile(file, 'utf8')
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw e
+      }
+      let env: {
+        v?: number
+        parserVersion?: string
+        docsRoot?: string
+        roots?: string[]
+        excludedFolders?: string[]
+        stamps?: Record<string, [number, number, number]>
+        index?: unknown
+      }
+      try {
+        env = JSON.parse(text)
+        if (env.v !== CACHE_VERSION || env.index === undefined || env.index === null) throw new Error('bad envelope')
+      } catch {
+        if (local) await unlink(file).catch(() => {})
+        return null
+      }
+      if (
+        env.parserVersion !== parserVersion ||
+        env.docsRoot !== normRoot(r.docs) ||
+        !sameList(env.roots ?? [], r.roots) ||
+        !sameList(env.excludedFolders ?? [], r.excludedFolders)
+      ) {
+        // a miss: stamps from an earlier start must not make the next scan a diff against an index we do not have
+        this.stamps = new Map()
+        return null
+      }
+      this.stamps = new Map(Object.entries(env.stamps ?? {}).map(([p, v]) => [p, { mtime: v[0], size: v[1], ino: v[2] ?? -1 }]))
+      this.stampsRoots = copyRoots(r)
+      return env.index
+    })
   }
 
   /** Writes {envelope, stamps, index} atomically. */
@@ -386,6 +486,7 @@ export class DocsService {
     if (index === undefined || index === null) return Promise.reject(new Error('empty index'))
     return this.serial(async () => {
       if (this.noSave) return // "Clear data" ran: the cache stays gone until restart
+      if ((this.stampsRoots && !sameRoots(this.stampsRoots, r)) || !sameRoots(r, this.roots())) return
       await this.writeCache(r, parserVersion, index)
     })
   }
@@ -396,8 +497,17 @@ export class DocsService {
       const s = this.stamps.get(p)!
       stamps[p] = [s.mtime, s.size, s.ino]
     }
-    const env = { v: CACHE_VERSION, parserVersion, docsRoot: normRoot(r.docs), roots: r.roots, stamps, index }
+    const env = {
+      v: CACHE_VERSION,
+      parserVersion,
+      docsRoot: normRoot(r.docs),
+      roots: r.roots,
+      ...(r.excludedFolders.length > 0 ? { excludedFolders: r.excludedFolders } : {}),
+      stamps,
+      index,
+    }
     await this.testHooks.beforeCacheWrite?.()
+    if ((this.stampsRoots && !sameRoots(this.stampsRoots, r)) || !sameRoots(r, this.roots())) return
     await writeAtomic(this.cachePath(r), JSON.stringify(env))
   }
 
@@ -413,26 +523,24 @@ export class DocsService {
     return gen
   }
 
-  /** Paths known (delivered or announced) under a directory prefix. */
+  /** Paths known by a page or already included in a live update under a directory prefix. */
   knownUnder(dir: string): string[] {
     const prefix = dir + '/'
-    return [...this.stamps.keys(), ...this.announced.keys()].filter((p) => p.startsWith(prefix))
+    return [...this.stamps.keys(), ...this.seen.keys()].filter((p) => p.startsWith(prefix))
   }
 
-  /**
-   * Turns a set of touched paths into a ChangeSet by stat, not by event type. A path whose stamp
-   * equals the delivered or the last announced one is dropped, which absorbs no-op saves and
-   * duplicate events. A gone path is removed only if it was known.
-   */
+  /** Turns touched paths into a ChangeSet by comparing the current disk state with `seen`. */
   async judge(paths: Iterable<string>): Promise<ChangeSet> {
+    await this.scanChain
     const cs: ChangeSet = { changed: [], removed: [], rescan: false }
-    const docs = this.roots().docs
+    const current = this.roots()
+    const docs = current.docs
     type Probe = { path: string; gone: boolean; cur?: Stamp }
     const probes: Probe[] = []
     for (const p of paths) {
       let full: string
       try {
-        full = await resolveMarkdown(docs, p)
+        full = await resolveMarkdown(docs, p, current.excludedFolders)
       } catch {
         continue
       }
@@ -447,19 +555,17 @@ export class DocsService {
     for (const pr of probes) {
       const p = pr.path
       if (pr.gone) {
-        if (this.stamps.has(p) || this.announced.has(p)) {
+        if (this.seen.has(p)) {
           cs.removed.push(p)
           this.stamps.delete(p)
-          this.announced.delete(p)
+          this.seen.delete(p)
         }
         continue
       }
       const cur = pr.cur!
-      const old = this.stamps.get(p)
+      const old = this.seen.get(p)
       if (old && same(old, cur)) continue
-      const a = this.announced.get(p)
-      if (a && same(a, cur)) continue
-      this.announced.set(p, cur)
+      this.seen.set(p, cur)
       cs.changed.push(p)
     }
     cs.changed.sort()
@@ -473,8 +579,11 @@ export class DocsService {
     for (let attempt = 0; ; attempt++) {
       if (this.closed || this.watcher !== expect) return
       try {
-        const res = await this.doScan(true)
-        this.send({ changed: res.changed, removed: res.removed, rescan: true })
+        const res = await this.serialScan(() => {
+          if (this.closed || this.watcher !== expect) return Promise.resolve(null)
+          return this.doScan(true, true)
+        })
+        if (!res) return
         return
       } catch (e) {
         if (e instanceof Superseded || attempt >= backoff.length) return
@@ -492,6 +601,7 @@ export class DocsService {
 
 const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s)
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+const copyRoots = (r: Roots): Roots => ({ docs: r.docs, roots: [...r.roots], excludedFolders: [...r.excludedFolders] })
 
 /** The stamp of every .md file under the configured roots, keyed by POSIX path relative to the docs root. */
 async function walkMarkdown(r: Roots): Promise<Map<string, Stamp>> {
@@ -507,7 +617,8 @@ async function walkMarkdown(r: Roots): Promise<Map<string, Stamp>> {
     for (const d of entries) {
       const p = path.join(dir, d.name)
       if (d.isDirectory()) {
-        if (!skipDir(d.name)) await walk(p, false)
+        const rel = path.relative(r.docs, p).split(path.sep).join('/')
+        if (!skipDir(d.name) && !isExcludedPath(rel, r.excludedFolders, true)) await walk(p, false)
       } else if (d.isFile() && d.name.toLowerCase().endsWith('.md')) {
         try {
           found.set(path.relative(r.docs, p).split(path.sep).join('/'), stampOf(await stat(p)))
@@ -519,6 +630,7 @@ async function walkMarkdown(r: Roots): Promise<Map<string, Stamp>> {
   }
   for (const root of r.roots) {
     const base = path.join(r.docs, root)
+    if (isExcludedRoot(r, base)) continue
     try {
       if (pathReachesNetwork(base) || !(await stat(base)).isDirectory()) continue
     } catch {
@@ -587,6 +699,7 @@ class Watcher {
   ) {
     for (const root of r.roots) {
       const base = path.join(r.docs, root)
+      if (isExcludedRoot(r, base)) continue
       try {
         const fw = watch(base, { recursive: true }, (_type, name) => this.onEvent(base, name))
         fw.on('error', () => this.onError())
@@ -627,6 +740,7 @@ class Watcher {
     const abs = path.join(base, below)
     const rel = path.relative(this.r.docs, abs).split(path.sep).join('/')
     if (rel === '' || rel.startsWith('..') || !inScope(below)) return
+    if (isExcludedPath(rel, this.r.excludedFolders, true)) return
     if (rel.toLowerCase().endsWith('.md')) {
       this.pending.add(rel)
       this.arm()
@@ -637,7 +751,12 @@ class Watcher {
     this.busy++
     ;(pathReachesNetwork(abs) ? Promise.reject(Object.assign(new Error('link to a network path'), { code: 'ELINK' })) : stat(abs)).then(
       (st) => {
-        if (st.isDirectory() && !skipDir(path.basename(abs))) void this.walkNew(abs).finally(() => this.busy--)
+        if (
+          st.isDirectory() &&
+          !skipDir(path.basename(abs)) &&
+          !isExcludedPath(rel, this.r.excludedFolders, true)
+        )
+          void this.walkNew(abs).finally(() => this.busy--)
         else this.busy--
       },
       (e: NodeJS.ErrnoException) => {
@@ -651,6 +770,8 @@ class Watcher {
   }
 
   private async walkNew(dir: string) {
+    const relDir = path.relative(this.r.docs, dir).split(path.sep).join('/')
+    if (isExcludedPath(relDir, this.r.excludedFolders, true)) return
     const walk = async (d: string): Promise<void> => {
       let entries
       try {
@@ -661,7 +782,8 @@ class Watcher {
       for (const e of entries) {
         const p = path.join(d, e.name)
         if (e.isDirectory()) {
-          if (!skipDir(e.name)) await walk(p)
+          const rel = path.relative(this.r.docs, p).split(path.sep).join('/')
+          if (!skipDir(e.name) && !isExcludedPath(rel, this.r.excludedFolders, true)) await walk(p)
         } else if (e.name.toLowerCase().endsWith('.md')) this.pending.add(path.relative(this.r.docs, p).split(path.sep).join('/'))
       }
     }

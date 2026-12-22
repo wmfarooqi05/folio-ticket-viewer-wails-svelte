@@ -4,6 +4,7 @@
   "description": "Not a package. It only gives the repo root a place for `npm run web` (ticket 24). The app is in frontend/, the published package in packages/folio-issues-kanban-viewer/.",
   "scripts": {
     "web": "node scripts/web.mjs",
-    "test:contract": "npm --prefix frontend run test:contract"
+    "test:contract": "npm --prefix frontend run test:contract",
+    "factory": "npx --yes github:wmfarooqi05/ai-software-factory#v0.1.25"
   }
 }

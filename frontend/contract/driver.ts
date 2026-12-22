@@ -151,16 +151,14 @@ export const nodeDriver: Driver = {
     const dist = path.join(sb.dir, 'dist')
     mkdirSync(dist, { recursive: true })
     writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>x</title>')
-    const token = 'contract-token'
     const running: Running = await startNode({
       distDir: dist,
       settingsFile: sb.settingsFile,
       docs: sb.override,
       cacheDir: sb.cacheDir,
-      token,
       timing: { quiet: 200, max: 1000 },
     })
-    return makeHandle('node', running.port, { cookie: `folio_session_${running.port}=${running.session}` }, () => running.close())
+    return makeHandle('node', running.port, {}, () => running.close())
   },
 }
 

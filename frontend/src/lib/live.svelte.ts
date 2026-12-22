@@ -4,6 +4,8 @@
 export const live = $state({
   /** the event stream is connected (web mode), or there is nothing to connect (the desktop app) */
   connected: false,
+  /** the browser closed a replaced or refused stream and will not reconnect it */
+  notLive: false,
   /** unix ms of the last change set that changed or removed a file; null until one arrives */
   lastChange: null as number | null,
 })

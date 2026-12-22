@@ -68,7 +68,7 @@
       {#if mirror}
         <p class="m-0 mt-4 flex items-center gap-6 text-xs text-fg2" role="status">
           <span class="size-6 rounded-full {live.connected ? 'bg-s-done' : 'bg-s-rev'}" aria-hidden="true"></span>
-          {live.connected ? 'Mirror live' : 'Mirror reconnecting'}{#if live.lastChange}<span class="text-fg3"
+          {live.notLive ? 'Not live: reload the page' : live.connected ? 'Mirror live' : 'Mirror reconnecting'}{#if live.lastChange}<span class="text-fg3"
               >· updated {clock(live.lastChange)}</span
             >{/if}
         </p>

@@ -27,7 +27,7 @@ afterEach(async () => {
 })
 
 const service = () => {
-  const s = new DocsService(() => ({ docs, roots: ['modules'] }), null, path.join(tmp, 'cache'))
+  const s = new DocsService(() => ({ docs, roots: ['modules'], excludedFolders: [] }), null, path.join(tmp, 'cache'))
   svcs.push(s)
   return s
 }

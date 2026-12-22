@@ -93,18 +93,19 @@ export class Layout {
   treeOpen = $state(true)
 
   #panelOpen: () => boolean = () => false
+  #viewOnly: () => boolean = () => false
 
   readonly tree: Splitter = new Splitter(TREE, {
     anchor: () => this.treeEl?.getBoundingClientRect().left ?? null,
     max: () => this.geo.treeMax,
     width: () => this.geo.treeW,
-    save: api.setSidebarWidth,
+    save: (width) => (this.#viewOnly() ? Promise.resolve(width) : api.setSidebarWidth(width)),
   })
   readonly panel: Splitter = new Splitter(PANEL, {
     anchor: () => this.panelEl?.getBoundingClientRect().right ?? null,
     max: () => this.geo.panelMax,
     width: () => this.geo.panelW,
-    save: api.setPanelWidth,
+    save: (width) => (this.#viewOnly() ? Promise.resolve(width) : api.setPanelWidth(width)),
   })
 
   /** Where every pane goes right now: the wishes, clamped to the window. */
@@ -118,8 +119,9 @@ export class Layout {
     }),
   )
 
-  constructor(panelOpen: () => boolean) {
+  constructor(panelOpen: () => boolean, viewOnly: () => boolean = () => false) {
     this.#panelOpen = panelOpen
+    this.#viewOnly = viewOnly
   }
 
   /** From settings.json. */
@@ -132,7 +134,7 @@ export class Layout {
   /** The header button and `[`. */
   toggleTree() {
     this.treeOpen = !this.treeOpen
-    api.setSidebarCollapsed(!this.treeOpen).catch((err) => console.error('could not save the sidebar state', err))
+    if (!this.#viewOnly()) api.setSidebarCollapsed(!this.treeOpen).catch((err) => console.error('could not save the sidebar state', err))
   }
 
   get dragging() {

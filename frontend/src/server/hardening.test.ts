@@ -16,7 +16,7 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
 
-const service = (cache: string) => new DocsService(() => ({ docs, roots: ['modules'] }), null, cache)
+const service = (cache: string) => new DocsService(() => ({ docs, roots: ['modules'], excludedFolders: [] }), null, cache)
 
 describe('clear data and a save in flight', () => {
   it('waits for the save, and the save cannot bring the cache back', async () => {

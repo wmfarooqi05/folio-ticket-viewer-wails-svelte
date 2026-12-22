@@ -32,6 +32,7 @@
     onpromote?: () => void
     /** the folder has no Markdown at all: say so instead of "Select a document" (ticket 46) */
     empty?: boolean
+    viewOnly?: boolean
   }
   let {
     path,
@@ -46,6 +47,7 @@
     onpanel,
     onpromote,
     empty = false,
+    viewOnly = false,
   }: Props = $props()
 
   const rec = $derived(path && index ? (fileAt(index, path) ?? null) : null)
@@ -166,12 +168,13 @@
               onopen={open}
               onexternal={(url) => api.openExternal(url).catch((e) => fail('Could not open the link', e))}
               onvscode={() => api.openInVSCode(rec.path, 0).catch((e) => fail('Could not open VS Code', e))}
+              {viewOnly}
             />
           </div>
         {/if}
 
         {#if rec && isTicket && !range && rec.board && index}
-          <EvidencePanel {rec} {index} compact={variant === 'panel'} {onpromote} />
+          <EvidencePanel {rec} {index} compact={variant === 'panel'} {onpromote} {viewOnly} />
         {/if}
 
         {#if text === null}

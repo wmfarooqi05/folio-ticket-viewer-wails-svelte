@@ -25,8 +25,9 @@
     onnavigate: (path: string, fragment: string | null) => void
     /** the panel's width in px: the inner box keeps it while the outer one animates */
     width?: number
+    viewOnly?: boolean
   }
-  let { stack, index, config = null, width = 360, onback, onpromote, onclose, onpush, onpopto, onnavigate }: Props = $props()
+  let { stack, index, config = null, width = 360, viewOnly = false, onback, onpromote, onclose, onpush, onpopto, onnavigate }: Props = $props()
 
   const entry = $derived(top(stack))
   const rec = $derived(entry && index ? (fileAt(index, entry.path) ?? null) : null)
@@ -151,7 +152,7 @@
 
       <div class="flex items-center gap-8 px-16 pt-8 font-mono text-xs text-fg3">
         <span class="min-w-0 flex-1 truncate" title={entry.path}>{entry.path}</span>
-        {#if rec}
+        {#if rec && !viewOnly}
           <button
             type="button"
             class="shrink-0 rounded-sm border border-line px-6 py-1 font-sans text-[11px] text-fg2 hover:border-acc hover:text-acc"
@@ -202,6 +203,7 @@
           onpanel={onpush}
           {onnavigate}
           {onpromote}
+          {viewOnly}
         />
       {/if}
     </div>

@@ -13,6 +13,7 @@ function rig(initial: string[] = [], opts: { cache?: Index | null; delivered?: b
   let maxInflight = 0
   let cache: unknown = opts.cache ?? null
   const saved: Index[] = []
+  let scannedMtimes: Record<string, number> | undefined
   const timers: { fn: () => void; ms: number; id: number; live: boolean }[] = []
   let scanGate: Promise<void> | null = null
   // what Go thinks it handed out; with a warm cache Go loaded these stamps from the file
@@ -37,8 +38,9 @@ function rig(initial: string[] = [], opts: { cache?: Index | null; delivered?: b
       saved.push(index)
       cache = index
     },
-    async scan() {
+    async scan(indexMtimes?: Record<string, number>) {
       calls.push('scan')
+      scannedMtimes = indexMtimes
       if (scanGate) await scanGate
       return scanInfo()
     },
@@ -108,6 +110,7 @@ function rig(initial: string[] = [], opts: { cache?: Index | null; delivered?: b
   })
   return {
     disk, calls, batches, saved, timers, indexes, statuses, touched, engine,
+    get scannedMtimes() { return scannedMtimes },
     get maxInflight() { return maxInflight },
     gateScan() {
       let open!: () => void
@@ -208,6 +211,15 @@ describe('warm start then reconcile', () => {
     expect(r.calls.some((c) => c.startsWith('read'))).toBe(false)
     expect(r.touched).toHaveLength(0)
     expect(r.timers).toHaveLength(0)
+  })
+
+  it('passes the warm page cache mtimes to its scan', async () => {
+    const cached = await cachedIndex()
+    const r = rig(files, { cache: cached, delivered: true })
+
+    await r.engine.start()
+
+    expect(r.scannedMtimes).toEqual(Object.fromEntries(Object.entries(cached.files).map(([p, f]) => [p, f.mtime])))
   })
 
   it('falls back to a cold start when LoadCache throws', async () => {

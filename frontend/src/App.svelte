@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte'
   import * as api from './lib/api'
   import type { Config } from './lib/api'
-  import { indexStore } from './lib/index-store.svelte'
+  import { indexStore, selectionMissingFromIndex } from './lib/index-store.svelte'
   import { fileAt } from './lib/parser'
   import { applyTheme, resolvedTheme } from './lib/theme/theme'
   import Logo from './components/Logo.svelte'
@@ -29,6 +29,7 @@
   type Phase = 'loading' | 'first-run' | 'ready' | 'error'
 
   let phase = $state<Phase>('loading')
+  let viewOnly = $state(true)
   let config = $state.raw<Config | null>(null)
   const index = $derived(indexStore.index) // the only index (05 D1), owned by the store
   const status = $derived(indexStore.status.text)
@@ -55,7 +56,7 @@
   let returnFocus: HTMLElement | null = null
 
   // Pane widths, both drag dividers and the tree's collapsed flag (lib/layout.svelte.ts).
-  const layout = new Layout(() => rightPanelOpen)
+  const layout = new Layout(() => rightPanelOpen, () => viewOnly)
   const geo = $derived(layout.geo)
 
   $effect(() => {
@@ -106,7 +107,9 @@
   const footerText = $derived(/^\d+ files?$/.test(status) ? `Watching ${status}` : status)
   // Q2: the factory's mirror is followed live; say so, or that the stream is reconnecting
   const mirror = $derived(!!index && isMirror(index))
-  const mirrorText = $derived(mirror ? (live.connected ? 'mirror live' : 'mirror reconnecting') : '')
+  const mirrorText = $derived(
+    live.notLive ? 'Not live: reload the page' : mirror ? (live.connected ? 'mirror live' : 'mirror reconnecting') : '',
+  )
 
   // The RAM readout (ticket 16). Go measures and emits `mem:changed` only when the total moves by
   // 1 MB; this sets one text node. Polling runs only while the footer is on screen and the setting
@@ -138,6 +141,11 @@
 
   onMount(async () => {
     try {
+      viewOnly = (await api.access()).viewOnly
+    } catch {
+      viewOnly = true
+    }
+    try {
       config = initial ?? (await api.getConfig())
       layout.load(config) // 0 (never saved) gives the defaults
       if (config.repoRoot) await load()
@@ -167,9 +175,11 @@
   // Re-render the open document silently when its file changed or vanished.
   $effect(() => {
     void indexStore.docVersion
+    const current = index
     const path = untrack(() => selected)
     if (untrack(() => view)) return // a cross-space view is showing, not the document
-    if (path && indexStore.touched(path)) void reloadSelected(path, indexStore.removed(path))
+    if (path && selectionMissingFromIndex(current?.files ?? null, path, indexStore.indexComplete)) void reloadSelected(path, true)
+    else if (path && indexStore.touched(path)) void reloadSelected(path, indexStore.removed(path))
   })
 
   let reloadToken = 0 // the newest reload wins; a slow read must not undo a deletion
@@ -178,7 +188,7 @@
     const mine = ++reloadToken
     if (gone) {
       text = null
-      docError = 'This file was deleted.'
+      docError = 'This file is not here any more: it was deleted or moved, or its folder is excluded in Settings.'
       return
     }
     try {
@@ -195,6 +205,7 @@
   // Web mode has no native folder dialog: the first-run screen has a path box instead.
   let typedRoot = $state('')
   async function choose() {
+    if (viewOnly) return
     problem = null
     try {
       const res = api.isWeb ? await checkPath(typedRoot, undefined, true) : await pickRoot()
@@ -222,6 +233,7 @@
   let folderBoxValue = $state('')
 
   function changeFolder() {
+    if (viewOnly) return
     if (!api.isWeb) return void applyFolder()
     if (!config) return
     folderBoxValue = docsRootPath(config.repoRoot, config.docsDir)
@@ -241,7 +253,7 @@
 
   /** Picks (desktop) or checks the typed path (web), then applies it. True when the box can close. */
   async function applyFolder(typed?: string): Promise<boolean> {
-    if (changingFolder || !config) return false
+    if (viewOnly || changingFolder || !config) return false
     changingFolder = true
     folderNotice = null
     try {
@@ -326,7 +338,7 @@
       if (phase === 'ready') indexStore.rescan().catch(fail)
       return
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+    if ((e.ctrlKey || e.metaKey) && e.key === ',' && !viewOnly) {
       e.preventDefault()
       if (config) settingsOpen = true
     }
@@ -351,6 +363,7 @@
     const next = dark ? 'light' : 'dark'
     applyTheme(next)
     config = { ...config, theme: next }
+    if (viewOnly) return
     try {
       config = await api.setConfig({ theme: next })
     } catch (err) {
@@ -360,7 +373,7 @@
 </script>
 
 {#snippet docView()}
-  <DocView path={selected} {text} error={docError} {index} {config} {fragment} onnavigate={select} onpanel={openInPanel} empty={!!index && files.length === 0} />
+  <DocView path={selected} {text} error={docError} {index} {config} {fragment} onnavigate={select} onpanel={openInPanel} empty={!!index && files.length === 0} {viewOnly} />
 {/snippet}
 
 <svelte:window onkeydown={onwindowkeydown} />
@@ -403,15 +416,17 @@
     >
       {dark ? 'Light' : 'Dark'}
     </button>
-    <button
-      type="button"
-      class="h-28 rounded-md px-8 text-xs font-medium text-fg2 hover:bg-hover"
-      aria-label="Settings"
-      title="Settings  Ctrl+,"
-      onclick={() => config && (settingsOpen = true)}
-    >
-      Gear
-    </button>
+    {#if !viewOnly}
+      <button
+        type="button"
+        class="h-28 rounded-md px-8 text-xs font-medium text-fg2 hover:bg-hover"
+        aria-label="Settings"
+        title="Settings  Ctrl+,"
+        onclick={() => config && (settingsOpen = true)}
+      >
+        Gear
+      </button>
+    {/if}
   </header>
 
   <div class="flex min-h-0 flex-1" bind:clientWidth={layout.bodyW}>
@@ -469,14 +484,14 @@
                 {folderNotice.message}
               {/if}
             </span>
-            {#if !folderBoxOpen}
+            {#if !viewOnly && !folderBoxOpen}
               <button type="button" class="shrink-0 rounded-xs px-4 font-medium text-acc" onclick={changeFolder}>
                 {folderNotice.roots ? 'Choose again' : 'Retry'}
               </button>
             {/if}
           </div>
         {/if}
-        {#if folderBoxOpen}
+        {#if folderBoxOpen && !viewOnly}
           <!-- web mode's "Change folder": a browser cannot return a folder path, so the path is typed here -->
           <form
             class="mx-8 mb-8 flex flex-col gap-6 rounded-md border border-line2 bg-card px-10 py-8 text-xs motion-safe:animate-rise"
@@ -519,19 +534,21 @@
           </form>
         {/if}
         <footer class="flex items-center gap-8 border-t border-line px-14 py-8 text-[11px] text-fg3">
-          <span class="size-6 shrink-0 rounded-full {mirror && !live.connected ? 'bg-s-rev' : 'bg-s-done'}"></span>
+          <span class="size-6 shrink-0 rounded-full {live.notLive || (mirror && !live.connected) ? 'bg-s-rev' : 'bg-s-done'}"></span>
           <span class="min-w-0 flex-1 truncate">{footerText}{mirrorText ? ` · ${mirrorText}` : ''}</span>
           {#if memText}
             <span class="shrink-0 tabular-nums" title={MEMORY_TIP}>{memText}</span>
           {/if}
-          <button
-            type="button"
-            class="shrink-0 rounded-xs text-fg2 transition-colors duration-(--dur-hover) enabled:hover:text-acc disabled:opacity-50"
-            disabled={changingFolder}
-            onclick={changeFolder}
-          >
-            Change folder
-          </button>
+          {#if !viewOnly}
+            <button
+              type="button"
+              class="shrink-0 rounded-xs text-fg2 transition-colors duration-(--dur-hover) enabled:hover:text-acc disabled:opacity-50"
+              disabled={changingFolder}
+              onclick={changeFolder}
+            >
+              Change folder
+            </button>
+          {/if}
         </footer>
       {:else}
         <p class="p-12 text-sm text-fg3">{phase === 'loading' ? status || 'Loading…' : ''}</p>
@@ -542,11 +559,16 @@
     <main bind:this={mainEl} tabindex="-1" class="min-w-0 flex-1 overflow-auto bg-bg outline-none">
       {#if phase === 'first-run'}
         <section class="mx-auto flex max-w-[520px] animate-rise flex-col items-start gap-14 px-40 pt-120">
-          <h1 class="text-2xl font-semibold tracking-[-0.025em]">Choose your docs folder</h1>
-          <p class="text-md leading-[1.6] text-fg2">
-            Folio reads the tickets in a repo and never changes them. Pick the repo, or its docs folder.
-          </p>
-          {#if api.isWeb}
+          {#if viewOnly}
+            <h1 class="text-2xl font-semibold tracking-[-0.025em]">No folder is open</h1>
+            <p class="text-md leading-[1.6] text-fg2">Choose a folder on the PC that runs Folio.</p>
+          {:else}
+            <h1 class="text-2xl font-semibold tracking-[-0.025em]">Choose your docs folder</h1>
+            <p class="text-md leading-[1.6] text-fg2">
+              Folio reads the tickets in a repo and never changes them. Pick the repo, or its docs folder.
+            </p>
+          {/if}
+          {#if !viewOnly && api.isWeb}
             <form class="flex w-full gap-8" onsubmit={(e) => (e.preventDefault(), void choose())}>
               <input
                 class="h-40 min-w-0 flex-1 rounded-lg border border-line2 bg-card px-12 font-mono text-sm text-fg outline-none focus:border-acc"
@@ -563,7 +585,7 @@
               </button>
             </form>
             <p class="-mt-6 text-xs text-fg3">{PATH_TIP}</p>
-          {:else}
+          {:else if !viewOnly}
             <button
               type="button"
               class="h-40 rounded-lg bg-acc px-18 text-sm font-medium text-acc-ink transition-transform duration-[var(--dur-press)] hover:-translate-y-1"
@@ -620,13 +642,21 @@
         onpush={openInPanel}
         onpopto={(i) => (panel = panelStack.popTo(panel, i))}
         onnavigate={select}
+        {viewOnly}
       />
     </aside>
   </div>
 </div>
 
-{#if settingsOpen && config}
-  <SettingsDialog {config} scan={scanInfo} onclose={() => (settingsOpen = false)} onsaved={settingsSaved} onmapfiles={() => void indexStore.start().catch(fail)} />
+{#if settingsOpen && config && !viewOnly}
+  <SettingsDialog
+    {config}
+    scan={scanInfo}
+    onclose={() => (settingsOpen = false)}
+    onsaved={settingsSaved}
+    onmapfiles={() => void indexStore.start().catch(fail)}
+    onexcludedfolders={() => void indexStore.start().catch(fail)}
+  />
 {/if}
 
 {#if toast}

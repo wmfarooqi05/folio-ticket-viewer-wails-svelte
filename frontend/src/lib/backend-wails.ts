@@ -12,6 +12,7 @@ import { DEFAULT_MAP_FILES } from './parser'
 export const isWeb = false
 
 export const backend: Backend = {
+  access: async () => ({ viewOnly: false }),
   getConfig: () => ShellService.GetConfig(),
   setConfig: (patch) => ShellService.SetConfig(patch),
   setSidebarWidth: (width) => ShellService.SetSidebarWidth(width),
@@ -41,6 +42,10 @@ export const backend: Backend = {
   getMapFiles: async () => [...DEFAULT_MAP_FILES],
   setMapFiles: async () => {
     throw new Error('map files need web mode')
+  },
+  getExcludedFolders: async () => [],
+  setExcludedFolders: async () => {
+    throw new Error('excluded folders need web mode')
   },
   onDocsChanged: (handler, onState) => {
     onState?.(true) // Wails events need no connection

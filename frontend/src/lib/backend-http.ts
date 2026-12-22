@@ -21,12 +21,13 @@ async function call<T>(name: string, ...args: unknown[]): Promise<T> {
   }
   if (!res.ok) {
     const msg = (body as { error?: string } | null)?.error
-    throw new Error(msg ?? (res.status === 401 ? 'Not signed in: open the link that folio printed.' : `${name} failed (${res.status})`))
+    throw new Error(msg ?? `${name} failed (${res.status})`)
   }
   return body as T
 }
 
 export const backend: Backend = {
+  access: () => call<{ viewOnly: boolean }>('access'),
   getConfig: () => call('getConfig'),
   setConfig: (patch) => call('setConfig', patch),
   setSidebarWidth: (width) => call('setSidebarWidth', width),
@@ -50,7 +51,7 @@ export const backend: Backend = {
     window.location.href = url
   },
 
-  scan: () => call('scan'),
+  scan: (indexMtimes) => (indexMtimes === undefined ? call('scan') : call('scan', indexMtimes)),
   rescan: () => call('rescan'),
   readFile: (path) => call('readFile', path),
   loadCache: (parserVersion) => call('loadCache', parserVersion),
@@ -63,22 +64,23 @@ export const backend: Backend = {
   evidenceFiles: (ticketPath) => call('evidenceFiles', ticketPath),
   getMapFiles: () => call('getMapFiles'),
   setMapFiles: (names) => call('setMapFiles', names),
+  getExcludedFolders: () => call('getExcludedFolders'),
+  setExcludedFolders: (folders) => call('setExcludedFolders', folders),
   onDocsChanged: (handler, onState) => {
     const es = new EventSource('/api/events')
-    let opened = false
     // "reconnecting" while EventSource retries by itself; "live" again on its next open
-    es.addEventListener('error', () => onState?.(false))
+    es.addEventListener('error', () => {
+      const terminal = es.readyState === EventSource.CLOSED
+      if (terminal) es.close()
+      onState?.(false, terminal)
+    })
     es.addEventListener('docs:changed', (e) => handler(JSON.parse((e as MessageEvent<string>).data) as ChangeSet))
-    // EventSource reconnects by itself. Anything that changed in the gap was never sent, so diff
-    // against the server's stamps (a scan) and deliver that as one change set.
+    es.addEventListener('folio:replaced', () => {
+      es.close()
+      onState?.(false, true)
+    })
     es.addEventListener('open', () => {
       onState?.(true)
-      if (opened) {
-        void call<{ changed: string[]; removed: string[] }>('scan')
-          .then((r) => handler({ changed: r.changed, removed: r.removed, rescan: true }))
-          .catch(() => {})
-      }
-      opened = true
     })
     return () => es.close()
   },

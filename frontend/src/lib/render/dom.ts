@@ -3,6 +3,7 @@
 // what a click does. Copy buttons and the missing-image placeholder live here too.
 
 import { imagePlaceholder } from './markdown'
+import { copyText } from '../clipboard'
 
 export interface DocHandlers {
   /** an internal link: open `path` (and scroll to `frag`). `middle` is Ctrl-click or middle-click. */
@@ -31,8 +32,7 @@ function onClick(root: HTMLElement, h: DocHandlers, e: MouseEvent): void {
   if (copy && root.contains(copy)) {
     if (e.type !== 'click') return
     const code = copy.closest('.code')?.querySelector('code')?.textContent ?? ''
-    void navigator.clipboard
-      ?.writeText(code)
+    void copyText(code)
       .then(() => {
         copy.textContent = 'copied'
         setTimeout(() => (copy.textContent = 'copy'), 1200)

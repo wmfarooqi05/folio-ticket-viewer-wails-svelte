@@ -8,7 +8,7 @@ blocked_note: null
 related: ["06", "07"]
 superseded_by: "26"
 pr: []
-ado: []
+cards: []
 afk: false
 ---
 

@@ -24,7 +24,13 @@ const notFound = (res: ServerResponse) => {
 }
 
 /** `rawPath` is the request path before any decoding or dot-segment removal, so ".." is still visible. */
-export async function serveDocAsset(req: IncomingMessage, res: ServerResponse, rawPath: string, docsRoot: string): Promise<void> {
+export async function serveDocAsset(
+  req: IncomingMessage,
+  res: ServerResponse,
+  rawPath: string,
+  docsRoot: string,
+  excludedFolders: string[] = [],
+): Promise<void> {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' })
     res.end('read-only')
@@ -39,7 +45,7 @@ export async function serveDocAsset(req: IncomingMessage, res: ServerResponse, r
   const ctype = IMAGE_TYPES[path.posix.extname(rel).toLowerCase()]
   if (!ctype) return notFound(res)
   try {
-    const full = await safeJoin(docsRoot, rel)
+    const full = await safeJoin(docsRoot, rel, excludedFolders)
     // the file must resolve, and resolve to somewhere inside the root (symlinks, junctions)
     const realFull = await realpath(full)
     if (!within(await realpath(docsRoot), realFull)) return notFound(res)
