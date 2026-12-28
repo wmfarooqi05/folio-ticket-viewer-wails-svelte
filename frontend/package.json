@@ -18,7 +18,7 @@
     "@wailsio/runtime": "3.1.0",
     "highlight.js": "11.13.0",
     "markdown-it": "15.1.1",
-    "mermaid": "12.3.0"
+    "mermaid": "13.0.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",
